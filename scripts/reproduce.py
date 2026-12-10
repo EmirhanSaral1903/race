@@ -117,15 +117,15 @@ def phase4_5(lines: dict, joint: bool) -> None:
         emit("## Ortak kalibrasyon (minimum zaman cizgisi + parametreler)")
         jc = calibrate_with_min_time(VEHICLES["f1_2025"], [get(n)[0] for n in CALIB_TRACKS],
                                      [reals[n] for n in CALIB_TRACKS], log=emit, drs=True,
-                                     iterations=8, tol=0.03)
+                                     iterations=8, tol=0.03, extra=("brake_ratio", "traction"))
         v = jc.vehicle
         emit(f"Sonuc: mu={v.mu:.4f} cl_a={v.cl_a:.4f} cd_a={v.cd_a:.4f} power={v.power:.0f} W "
-             f"drs_factor={v.drs_factor:.4f}")
+             f"drs_factor={v.drs_factor:.4f} brake_ratio={v.brake_ratio:.4f} traction={v.traction:.4f}")
         emit()
         vh = v
 
     emit(f"## Faz 4-5: `{vh.name}` ile tur sureleri (mu={vh.mu:.3f}, ClA={vh.cl_a:.2f}, "
-         f"CdA={vh.cd_a:.2f}, P={vh.power / 1e3:.0f} kW, DRS x{vh.drs_factor:.2f})")
+         f"CdA={vh.cd_a:.2f}, P={vh.power / 1e3:.0f} kW, DRS x{vh.drs_factor:.2f}, fren x{vh.brake_ratio:.2f}, cekis x{vh.traction:.2f})")
     rows, mt_rows, delta_rows = [], [], []
     for name in CALIB_TRACKS + HELD_OUT + [n for n in MIN_TIME_TRACKS if n not in CALIB_TRACKS + HELD_OUT]:
         tr, mc = get(name)

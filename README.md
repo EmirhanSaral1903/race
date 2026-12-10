@@ -125,10 +125,12 @@ Doğrulama: Monza'da bağımsız bir L-BFGS-B çözücüsü, bulunan çözümü 
 
 Araç bir **nokta kütle** olarak modellenir ([vehicle.py](racing_line/vehicle.py)):
 
-- **Sürtünme çemberi:** Toplam ivme $\sqrt{a_x^2 + a_y^2} \le \mu \, (g + F_{down}/m)$. Viraj yaparken kullanılan tutuş, frenleme/hızlanma için kalan tutuşu azaltır.
+- **Sürtünme elipsi:** $(a_x / (b\,G))^2 + (a_y / G)^2 \le 1$, $G = \mu \, (g + F_{down}/m)$. Viraj yaparken kullanılan tutuş, frenleme/hızlanma için kalan tutuşu azaltır. $b$ (`brake_ratio`) frenlemedeki tutuşun yanal tutuşa oranıdır.
+- **Çekiş sınırı:** Hızlanmada yalnızca arka tekerlekler iter; kullanılabilen boylamsal tutuş `traction` oranıyla sınırlıdır.
 - **Aerodinamik bastırma:** $F_{down} = \tfrac12 \rho C_L A v^2$. Hız arttıkça tutuş artar; F1 aracı bu yüzden hızlı virajlarda neredeyse hiç yavaşlamaz.
 - **Hava direnci:** $F_{drag} = \tfrac12 \rho C_D A v^2$. Son hızı sınırlar, frenlemeye yardım eder.
 - **Motor gücü:** İtiş kuvveti en fazla $P/v$.
+- **DRS:** Belirlenen bölgelerde CdA, `drs_factor` ile çarpılır (aşağıda "DRS etkisi").
 
 Hız profili üç adımda hesaplanır ([speed.py](racing_line/speed.py)):
 
@@ -152,7 +154,7 @@ Basit bir modele rağmen F1 süreleri, gerçek sıralama turlarının (yaklaşı
 
 **Eğrilik tabanı:** Hız modelinde eğrilik komşu noktalardan değil, her iki yanda ~9 m ötedeki noktalardan geçen çemberle hesaplanır (`CURVATURE_BASELINE`). 3 m aralıklı komşu noktalarla 2 cm'lik bir kıvrım bile ~0.004 1/m eğrilik gürültüsü yaratıyordu; bu, F1 aracının aerodinamik eşiği (~0.006 1/m) mertebesinde. Gerçek bir çemberde sonuç tabandan bağımsız olduğu için viraj yarıçapları değişmez; yalnızca fiziksel olmayan santimetrik dalgalanmalar bastırılır. Minimum-zaman optimizasyonunun bu gürültüyü istismar etmesini de engeller (Faz 5).
 
-**Sınırlamalar:** Ağırlık transferi, lastik yük hassasiyeti, vites geçişleri, pist eğimi ve banking yok sayılır. Hızlanmada sürtünme çemberinin tamamı kullanılabilir varsayılır (gerçekte yalnızca çekiş tekerlekleri iter).
+**Sınırlamalar:** Ağırlık transferi, lastik yük hassasiyeti, vites geçişleri, pist eğimi ve banking yok sayılır. Çekiş sınırı sabit bir oran olarak modellenir; gerçekte ağırlık transferiyle değişir.
 
 ### Faz 4: Gerçek telemetriyle karşılaştırma
 
@@ -171,41 +173,51 @@ Kötü uyum (RMS > 4 m ya da kapsama < %95) otomatik olarak uyarı verir.
 
 **Kalibrasyon** ([compare.py](racing_line/compare.py)): Araç parametreleri $(\mu, C_LA, C_DA, P)$, gerçek hız verisine en küçük karelerle uydurulur.
 
-Araç ve çizgi birbirine bağlıdır: hangi çizgi üzerinde kalibre edildiği, bulunan tutuşu doğrudan etkiler. İlk sürümde `f1_2025` minimum eğrilik çizgisi üzerinde kalibre edilmişti; minimum-zaman çizgisi o araçla gerçek pole'lardan ~3 s hızlı çıkıyordu. Artık **ortak kalibrasyon** yapılıyor (`calibrate_with_min_time(..., drs=True)`): Monza, Spa ve Suzuka için (1) mevcut araçla ve gerçek turun DRS bölgeleriyle minimum-zaman çizgisi bulunur, (2) parametreler (DRS çarpanı dahil) o çizgiler üzerinde yeniden uydurulur. Yeni parametreler eskileriyle yarı yarıya karıştırılarak (sönüm) bu sekiz kez tekrarlanır.
+Araç ve çizgi birbirine bağlıdır: hangi çizgi üzerinde kalibre edildiği, bulunan tutuşu doğrudan etkiler. İlk sürümde `f1_2025` minimum eğrilik çizgisi üzerinde kalibre edilmişti; minimum-zaman çizgisi o araçla gerçek pole'lardan ~3 s hızlı çıkıyordu. Artık **ortak kalibrasyon** yapılıyor (`calibrate_with_min_time(..., drs=True, extra=("brake_ratio", "traction"))`): Monza, Spa ve Suzuka için (1) mevcut araçla ve gerçek turun DRS bölgeleriyle minimum-zaman çizgisi bulunur, (2) yedi parametre (μ, ClA, CdA, P, DRS çarpanı, frenleme oranı, çekiş) o çizgiler üzerinde yeniden uydurulur. Yeni parametreler eskileriyle yarı yarıya karıştırılarak (sönüm) bu sekiz kez tekrarlanır.
 
-| Yineleme | μ | ClA | CdA | P [kW] | DRS | Monza / Spa / Suzuka | Hız RMSE |
-|------|------|------|------|------|------|------|------|
-| 1 | 2.24 | 2.87 | 1.11 | 483 | 0.70 | 78.33 / 101.23 / 85.30 s | 14.8 km/h |
-| 2 | 2.37 | 2.53 | 0.97 | 449 | 0.73 | 78.06 / 100.70 / 84.96 s | 14.3 km/h |
-| 3 | 2.27 | 2.82 | 1.03 | 460 | 0.71 | 78.16 / 100.81 / 85.00 s | 14.8 km/h |
-| … | | | | | | | |
-| 7 | 2.29 | 2.76 | 1.00 | 455 | 0.71 | 78.17 / 100.75 / 85.20 s | 15.0 km/h |
-| 8 | 2.40 | 2.45 | 0.92 | 437 | 0.73 | 78.11 / 100.56 / 84.92 s | 14.7 km/h |
-| 7–8 ort. → `f1_2025` | **2.35** | **2.61** | **0.96** | **446** | **0.72** | | |
+| Yineleme | μ | ClA | CdA | P [kW] | DRS | Fren | Çekiş | Monza / Spa / Suzuka | Hız RMSE |
+|------|------|------|------|------|------|------|------|------|------|
+| 1 | 2.69 | 2.10 | 1.54 | 654 | 0.77 | 0.93 | 0.39 | 78.16 / 101.39 / 85.48 s | 12.0 km/h |
+| 2 | 2.54 | 2.38 | 1.52 | 640 | 0.76 | 1.00 | 0.38 | 77.72 / 100.89 / 84.81 s | 11.6 km/h |
+| 4 | 2.46 | 2.50 | 1.51 | 633 | 0.76 | 1.05 | 0.37 | 78.01 / 101.35 / 85.30 s | 11.7 km/h |
+| 8 | 2.42 | 2.60 | 1.50 | 627 | 0.76 | 1.06 | 0.36 | 78.16 / 101.58 / 85.50 s | 11.7 km/h |
+| → `f1_2025` | **2.43** | **2.58** | **1.50** | **630** | **0.76** | **1.06** | **0.36** | | |
 
-- **DRS çarpanı kararlı:** her yinelemede 0.70–0.73, yani DRS açıkken direnç ~%28 düşüyor. DRS'siz kalibrasyona göre hız hatası ~1 km/h azaldı ve CdA daha fiziksel bir değere (0.85 → 0.96) çıktı.
-- **μ ile ClA yakınsamıyor:** sönümsüz yinelemede 2.2 ↔ 2.5 arasında, sönümle 2.29 ↔ 2.40 arasında gidip geliyor. İkisi de viraj hızını artırır; tek bir (μ, ClA) çifti hem yavaş hem hızlı virajları aynı anda iyi tutturamıyor (aşağıdaki zaman farkı analizi nedenini gösteriyor). Tur süreleri ise ±0.3 s içinde sabit, bu yüzden son iki yinelemenin ortalaması alındı.
+Çekiş sınırını eklemek modeli belirgin şekilde iyileştirdi:
+
+- **Hız hatası** 14.6'dan 11.7 km/h'ye düştü (sabit çizgilerde, yalnız DRS'li modelle 14.8 → çekişli 12.0).
+- **Çekiş ~0.36:** Hızlanmada tutuşun yalnızca ~%36'sı kullanılabiliyor. Eski model dört tekerleğin tutuşunu kullandığı için yavaş virajlardan çıkışta haksız kazanıyordu. Frenleme oranı ~1, yani frenlemede ayrı bir düzeltme gerekmedi.
+- **Parametreler daha fiziksel:** Motor gücü 446'dan 630 kW'a çıktı (gerçek ~750 kW). Eskiden düşük güç, eksik çekiş sınırını telafi ediyordu.
+- **Kararlılık:** Önceki sürümde μ/ClA iki çözüm arasında gidip geliyordu; artık tek yönde, yavaşlayarak ilerliyor (8 yinelemede 2.54 → 2.42). Tam yakınsamadığı için son iki yinelemenin ortalaması alındı.
 
 Sonuçlar (2025 sıralama, pole turları; hepsi [scripts/reproduce.py](scripts/reproduce.py) ile üretildi, tam çıktı [docs/results.md](docs/results.md)):
 
-| Pist | Rol | Gerçek pole | Min eğrilik çizgisi | Min zaman çizgisi |
-|------|------|------|------|------|
-| Monza | kalibrasyon | 1:18.792 | +1.61 s | **−0.77 s** |
-| Spa | kalibrasyon | 1:40.562 | +3.56 s | **−0.13 s** |
-| Suzuka | kalibrasyon | 1:26.983 | +1.19 s | **−2.15 s** |
-| Silverstone | test | 1:24.892 | +1.40 s | **−1.93 s** |
-| Budapest | test | 1:14.890 | +2.24 s | **−1.08 s** |
-| Austin | test | 1:32.510 | +0.71 s | **−3.21 s** |
+| Pist | Rol | Gerçek pole | Min eğrilik çizgisi | Min zaman çizgisi | Hız RMSE (min zaman) |
+|------|------|------|------|------|------|
+| Monza | kalibrasyon | 1:18.792 | +1.29 s | **−0.65 s** | 14.1 km/h |
+| Spa | kalibrasyon | 1:40.562 | +3.74 s | **+1.01 s** | 8.9 km/h |
+| Suzuka | kalibrasyon | 1:26.983 | +1.38 s | **−1.54 s** | 11.4 km/h |
+| Silverstone | test | 1:24.892 | +1.34 s | **−1.34 s** | 10.6 km/h |
+| Budapest | test | 1:14.890 | +2.51 s | **+0.00 s** | 10.8 km/h |
+| Austin | test | 1:32.510 | +1.47 s | **−1.53 s** | 12.0 km/h |
 
-Kalibrasyonda **hiç kullanılmamış** üç pistte gerçek pole turu her zaman iki modelin arasında kalıyor: minimum eğrilik çizgisi 0.7–2.2 s yavaş, minimum-zaman çizgisi 1.1–3.2 s hızlı. DRS'li model, DRS'siz önceki sürüme göre test pistlerinde biraz daha hızlı çıkıyor (ortalama −0.3 s); hız eğrisini daha iyi tutturuyor ama tur süresini daha iyi tahmin etmiyor. Model çizgisi optimal, gerçek pilot ise sınırda biraz pay bırakıyor ve nokta kütle modelinin bilmediği kısıtlarla (ağırlık transferi, lastik sıcaklığı) sürüyor; bu yüzden min-zaman modelinin hafifçe hızlı çıkması beklenen bir durum. Suzuka ve Austin gibi çok virajlı pistlerde fark büyüyor.
+Kalibrasyonda **hiç kullanılmamış** üç pistte çekişli model belirgin şekilde daha iyi:
+
+| Test pisti | Önceki (yalnız DRS) | Çekişli model | Hız RMSE önce → sonra |
+|------|------|------|------|
+| Silverstone | −1.93 s | **−1.34 s** | 16.0 → 10.6 km/h |
+| Budapest | −1.08 s | **+0.00 s** | 16.5 → 10.8 km/h |
+| Austin | −3.21 s | **−1.53 s** | 19.1 → 12.0 km/h |
+
+Gerçek pole turu hâlâ iki modelin arasında: minimum eğrilik çizgisi 1.3–2.5 s yavaş, minimum-zaman çizgisi 0–1.5 s hızlı. Model çizgisi optimal, gerçek pilot ise sınırda biraz pay bırakıyor ve nokta kütle modelinin bilmediği kısıtlarla (ağırlık transferi, lastik sıcaklığı) sürüyor.
 
 **Bulgular:**
 - Gerçek pilotların çizgisi, minimum eğrilik çizgisini pistin büyük kısmında birkaç metre içinde takip ediyor (yukarıdaki görselde alttaki panel). Şikanlarda dışarıdan girip apekse değme deseni neredeyse aynı.
-- Tur süresi iyi tahmin edilse de nokta nokta hız hatası (RMSE) 14–19 km/h (min-zaman çizgisinde) civarında kalıyor. Zaman ve konum eşlemesi kontrol edildi ve doğru; fark modelin yapısından geliyor:
-  - Gerçek araç hızlı virajlarda modelden hızlı, yavaş virajlarda yavaş (bkz. "Zaman farkı analizi").
+- Tur süresi iyi tahmin edilse de nokta nokta hız hatası (RMSE) 9–14 km/h (min-zaman çizgisinde) civarında kalıyor. Zaman ve konum eşlemesi kontrol edildi ve doğru; fark modelin yapısından geliyor:
+  - Gerçek araç hızlı virajlarda modelden hızlı (bkz. "Zaman farkı analizi").
   - Gerçek çizgi bazı virajlarda farklı (örneğin Parabolica öncesi sola daha erken geçiş).
   - Nokta kütle modelinde ağırlık transferi yok.
-- Kalibre parametreler fiziksel değil **efektif** değerlerdir. Model eksik etkileri bu parametrelerle telafi eder; örneğin bulunan güç (~445 kW), gerçek ~750 kW'ın altında.
+- Kalibre parametreler fiziksel değil **efektif** değerlerdir. Model eksik etkileri bu parametrelerle telafi eder; örneğin bulunan güç (~630 kW), gerçek ~750 kW'ın altında.
 
 ### Faz 5: Minimum-zaman çizgisi
 
@@ -220,18 +232,18 @@ $$\alpha = \alpha_{\text{ref}} + B\,c, \qquad \min_c \; T(\alpha) + w \sum \text
 - Kabadan inceye: 40 m → 20 m → 10 m düğüm aralığı. Her aşamada ceza katsayısı $w$ = 1 → 100 → 10⁴ artırılır; sınır ihlali sonda milimetre düzeyine iner.
 - Çözücü L-BFGS-B. İsteğe bağlı çok başlangıç (`--starts`): pürüzsüz bozulmuş başlangıçlardan en iyisi seçilir.
 
-Sonuçlar (`f1_2025` aracı, DRS dahil, 10 m düğüm, 3 başlangıç):
+Sonuçlar (`f1_2025` aracı, DRS ve çekiş sınırı dahil, 10 m düğüm, 3 başlangıç):
 
 | Pist | Min eğrilik | Min zaman | Kazanç | 3 başlangıcın yayılımı | Süre |
 |------|------|------|------|------|------|
-| Monza | 1:20.400 | 1:18.019 | 2.38 s | 0.01 s | ~19 s |
-| Spa | 1:44.123 | 1:40.430 | 3.69 s | 0.05 s | ~25 s |
-| Suzuka | 1:28.175 | 1:24.828 | 3.35 s | 0.06 s | ~19 s |
-| Silverstone | 1:26.293 | 1:22.961 | 3.33 s | 0.01 s | ~19 s |
+| Monza | 1:20.084 | 1:18.142 | 1.94 s | < 0.01 s | ~30–100 s |
+| Spa | 1:44.305 | 1:41.572 | 2.73 s | 0.04 s | ~2 dk |
+| Suzuka | 1:28.366 | 1:25.446 | 2.92 s | < 0.01 s | ~1.5 dk |
+| Silverstone | 1:26.234 | 1:23.556 | 2.68 s | < 0.01 s | ~30 s |
 
 Kazanç beklenen yerlerden geliyor: uzun düzlüklerden önceki virajlar (Monza'da Lesmo, Ascari, Parabolica). Parabolica'da çizgi viraja girmeden dışa açılıyor ve virajın büyük kısmını sabit yarıçapla dönüyor. Silverstone'da Maggotts/Becketts frene basmadan geçiliyor.
 
-**Gerçek pilotla karşılaştırma:** Dört pistin üçünde minimum-zaman çizgisi gerçek pole turunun çizgisine yaklaşıyor. Gerçek konumların çizgiye ortalama yanal uzaklığı şöyle değişiyor: Spa 1.67 → 1.42 m, Suzuka 2.60 → 2.12 m, Silverstone 2.13 → 1.94 m; Monza'da 1.18 → 1.34 m. Nokta nokta hız hatası da her pistte azalıyor (örneğin Spa 17.1 → 14.2 km/h, Silverstone 20.4 → 16.0 km/h): gerçek pilot, minimum eğrilik çizgisinden çok minimum-zaman çizgisine benzer sürüyor.
+**Gerçek pilotla karşılaştırma:** Dört pistin ikisinde minimum-zaman çizgisi gerçek pole turunun çizgisine yaklaşıyor. Gerçek konumların çizgiye ortalama yanal uzaklığı şöyle değişiyor: Suzuka 2.60 → 2.09 m, Silverstone 2.13 → 1.90 m; Spa'da değişmiyor (1.67 → 1.68 m), Monza'da 1.18 → 1.49 m. Nokta nokta hız hatası da her pistte azalıyor (örneğin Spa 13.6 → 8.9 km/h, Silverstone 17.3 → 10.6 km/h): gerçek pilot, minimum eğrilik çizgisinden çok minimum-zaman çizgisine benzer sürüyor.
 
 #### Sağlamlaştırma: bulunan hatalar
 
@@ -290,16 +302,21 @@ Modelin (min-zaman çizgisi, `f1_2025`) en çok kazandığı ve kaybettiği böl
 
 | Pist | En çok kazandığı | En çok kaybettiği |
 |------|------|------|
-| Monza | Roggia (2132 m): +0.87 s (145 / 111 km/h) | Lesmo 2 bölümü (2808 m): −0.41 s (178 / 190 km/h) |
-| Spa | 6775 m: +0.92 s (73 / 75 km/h) | 2470 m: −0.47 s (139 / 175 km/h) |
-| Suzuka | 2882 m: +0.80 s (64 / 77 km/h) | 812 m: −0.24 s (154 / 178 km/h) |
-| Silverstone | 5486 m: +1.03 s (123 / 106 km/h) | 1968 m: −0.32 s (157 / 183 km/h) |
-| Budapest | 616 m: +0.43 s (88 / 98 km/h) | 1792 m: −0.41 s (206 / 249 km/h) |
-| Austin | 2546 m: +0.82 s (69 / 80 km/h) | 4984 m: −0.03 s (214 / 218 km/h) |
+| Monza | Roggia (2146 m): +0.96 s (154 / 113 km/h) | Lesmo 2 bölümü (2838 m): −0.22 s (187 / 190 km/h) |
+| Spa | 6773 m: +0.57 s (86 / 75 km/h) | 2434 m: −0.69 s (154 / 174 km/h) |
+| Suzuka | 3962 m: +0.58 s (189 / 186 km/h) | 832 m: −0.24 s (165 / 178 km/h) |
+| Silverstone | 5486 m: +0.85 s (131 / 106 km/h) | 1992 m: −0.29 s (169 / 180 km/h) |
+| Budapest | 612 m: +0.27 s (102 / 98 km/h) | 1828 m: −0.37 s (210 / 249 km/h) |
+| Austin | 2536 m: +0.56 s (89 / 81 km/h) | 5030 m: −0.02 s (220 / 218 km/h) |
 
 Mesafeler bitiş çizgisinden, apeks konumudur (tam tablo [docs/results.md](docs/results.md)).
 
-**Bulgu:** Desen her pistte aynı. Model **yavaş virajlarda** ve onlardan çıkışta kazanıyor, **hızlı virajlarda** kaybediyor: en çok kaybettiği bölümlerde gerçek araç virajı Spa'da 36 km/h, Budapest'te 43 km/h, Silverstone'da 26 km/h daha hızlı dönüyor. Yani gerçek aracın tutuşu hızla modelin varsaydığından daha çok artıyor (daha fazla aerodinamik, daha az mekanik tutuş). Tek pistte kalibrasyon da bunu söylüyor: yalnız Monza'ya uydurulduğunda μ 1.60'a düşüp ClA 5.25'e çıkıyor. Ortak kalibrasyonda μ/ClA'nın yakınsamamasının sebebi bu: nokta kütle modelinde tek bir (μ, ClA) çifti iki uca birden uymuyor. Yavaş virajlardan çıkışta modelin kazancı, hızlanmada sürtünme çemberinin tamamını (dört tekerlek) kullanmasından da geliyor; gerçekte yalnızca arka tekerlekler iter. Bir sonraki model iyileştirmesi bu ikisi olmalı: lastik yük hassasiyeti ve arkadan çekiş sınırı.
+**Bulgu:** Çekiş sınırı eklenmeden önce desen her pistte aynıydı: model yavaş virajlardan çıkışta saniyeler kazanıyor, hızlı virajlarda kaybediyordu. Yavaş viraj çıkışlarındaki haksız kazanç çekiş sınırıyla büyük ölçüde kayboldu (örneğin Suzuka ve Austin'de en çok kazanılan bölümün kazancı 0.8'den ~0.6 s'ye indi). Kalan iki sistematik fark:
+
+- **Hızlı virajlar:** Gerçek araç bazı hızlı virajları hâlâ belirgin şekilde daha hızlı dönüyor (Budapest 1828 m'de 39 km/h, Spa 2434 m'de 20 km/h). Gerçek aracın tutuşu hızla modelin varsaydığından daha çok artıyor. Tek pistte kalibrasyon da bunu söylüyor: yalnız Monza'ya uydurulduğunda μ düşüp ClA yükseliyor. μ/ClA'nın tam yakınsamamasının sebebi bu.
+- **Şikanlar:** Monza'daki Roggia'da model 154, gerçek 113 km/h. Modelin çizgisi şikanı gerçekte mümkün olandan daha düz alıyor olabilir (kerb kullanımı, aracın yön değiştirme hızı nokta kütle modelinde yok).
+
+Bir sonraki iyileştirme adayı lastik yük hassasiyeti ve aracın yön değiştirme dinamiği (en azından basit bir "bisiklet modeli").
 
 ### Performans notu
 

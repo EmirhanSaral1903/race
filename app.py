@@ -67,16 +67,21 @@ preset = VEHICLES[preset_key]
 
 with st.sidebar.expander("Araç parametreleri", expanded=True):
     # Anahtar profile bagli: profil degisince kaydiricilar profilin degerlerine doner.
-    mu = st.slider("Lastik tutuşu μ", 0.5, 2.6, float(preset.mu), 0.01, key=f"mu_{preset_key}",
+    mu = st.slider("Lastik tutuşu μ", 0.5, 3.2, float(preset.mu), 0.01, key=f"mu_{preset_key}",
                    help="Yağmur için düşürün (örn. F1'de ~1.2)")
     power = st.slider("Motor gücü [kW]", 50, 1000, int(preset.power / 1e3), 5, key=f"p_{preset_key}")
     cl_a = st.slider("Bastırma ClA [m²]", 0.0, 8.0, float(preset.cl_a), 0.05, key=f"cl_{preset_key}")
     cd_a = st.slider("Sürükleme CdA [m²]", 0.2, 2.5, float(preset.cd_a), 0.01, key=f"cd_{preset_key}")
     mass = st.slider("Kütle [kg]", 500, 2500, int(preset.mass), 10, key=f"m_{preset_key}")
     drs_factor = st.slider("DRS açıkken direnç çarpanı", 0.3, 1.0, float(preset.drs_factor), 0.01,
-                           key=f"drs_{preset_key}", help="1 = DRS yok. 2025 kalibrasyonu ~0.7")
+                           key=f"drs_{preset_key}", help="1 = DRS yok. 2025 kalibrasyonu ~0.76")
+    traction = st.slider("Çekiş oranı", 0.2, 1.0, float(preset.traction), 0.01, key=f"tr_{preset_key}",
+                         help="Hızlanmada kullanılabilen tutuş oranı (yalnızca arka tekerlekler iter). "
+                              "1 = tüm tutuş. 2025 kalibrasyonu ~0.36")
+    brake_ratio = st.slider("Frenleme / yanal tutuş", 0.6, 1.8, float(preset.brake_ratio), 0.01,
+                            key=f"br_{preset_key}", help="Sürtünme elipsi: frenlemedeki tutuşun yanal tutuşa oranı")
 vehicle = preset.with_(mu=mu, power=power * 1e3, cl_a=cl_a, cd_a=cd_a, mass=float(mass),
-                       drs_factor=drs_factor)
+                       drs_factor=drs_factor, traction=traction, brake_ratio=brake_ratio)
 
 has_drs = drs_mask(get_track(track_name)) is not None
 use_drs = st.sidebar.checkbox("DRS bölgeleri (2025)", value=has_drs, disabled=not has_drs,
@@ -295,8 +300,8 @@ with tab_about:
 - **Minimum zaman:** Çizgi, spline düğümleriyle doğrudan tur süresine göre optimize edilir.
   Tur süresinin gradyanı JAX ile kesin olarak hesaplanır (~1 ms); farklı başlangıçlar
   aynı sonuca yakınsar. Uzun düzlüklerden önceki virajlarda çıkış hızı için giriş feda edilir.
-- **Hız profili:** Nokta kütle modeli (sürtünme çemberi, bastırma, sürükleme, motor gücü),
-  ileri-geri geçiş yöntemi.
+- **Hız profili:** Nokta kütle modeli (sürtünme elipsi, arkadan çekiş sınırı, bastırma,
+  sürükleme, motor gücü), ileri-geri geçiş yöntemi.
 - **Gerçek veri:** OpenF1 (konum ~3.7 Hz), ICP ile pist koordinatlarına hizalama.
 - **DRS:** 2025 sıralama turlarından çıkarılan bölgelerde sürükleme katsayısı çarpanla azaltılır.
 - **Zaman farkı:** Model ve gerçek tur, bitiş çizgisinden aynı mesafelerde karşılaştırılır;

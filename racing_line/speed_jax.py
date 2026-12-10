@@ -49,12 +49,13 @@ def _curvature(p, k: int):
 def _params(vh: Vehicle) -> tuple[float, ...]:
     v_max = vh.v_max if np.isfinite(vh.v_max) else _BIG_SPEED
     return (float(vh.mass), float(vh.mu), float(vh.power),
-            0.5 * RHO * float(vh.cl_a), 0.5 * RHO * float(vh.cd_a), float(v_max))
+            0.5 * RHO * float(vh.cl_a), 0.5 * RHO * float(vh.cd_a), float(v_max),
+            float(vh.brake_ratio), float(vh.traction))
 
 
 @partial(jax.jit, static_argnums=(2,))
 def _lap_time(points, params, k_window: int, drag_scale):
-    mass, mu, power, k_down, k_drag, v_max = params
+    mass, mu, power, k_down, k_drag, v_max, brake_ratio, traction = params
     n = points.shape[0]
     kappa = _curvature(points, k_window)
     ds = _safe_sqrt(jnp.sum((jnp.roll(points, -1, axis=0) - points) ** 2, axis=1))
@@ -69,11 +70,11 @@ def _lap_time(points, params, k_window: int, drag_scale):
 
     def remaining(v, k):
         total, lat = grip(v), v * v * jnp.abs(k)
-        return _safe_sqrt(total * total - lat * lat)
+        return brake_ratio * _safe_sqrt(total * total - lat * lat)
 
     def accel(v, k, sc):
         engine = power / (mass * jnp.maximum(v, 1.0))
-        return jnp.minimum(remaining(v, k), engine) - sc * k_drag * v * v / mass
+        return jnp.minimum(traction * remaining(v, k), engine) - sc * k_drag * v * v / mass
 
     def brake(v, k, sc):
         return remaining(v, k) + sc * k_drag * v * v / mass
@@ -92,8 +93,12 @@ def _lap_time(points, params, k_window: int, drag_scale):
         v_new = jnp.minimum(lim, _safe_sqrt(v * v + 2.0 * accel(v, k_i, sc_i) * d_i))
         return v_new, v_new
 
+    # Iki ileri gecis: ikincisi, tur sonunda varilan hiz viraj limitinden
+    # dusukse o hizdan baslar (speed.py ile ayni).
     _, v_tail = jax.lax.scan(fwd, vl[0], (k, d, vl_next, sc))
-    v = jnp.concatenate([vl[:1], v_tail])           # (n+1,)
+    v_0 = jnp.minimum(vl[0], v_tail[-1])
+    _, v_tail = jax.lax.scan(fwd, v_0, (k, d, vl_next, sc))
+    v = jnp.concatenate([v_0[None], v_tail])        # (n+1,)
     v_start = jnp.minimum(v[0], v[n])
     v = v.at[0].set(v_start).at[n].set(v_start)
 

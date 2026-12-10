@@ -84,9 +84,10 @@ class Calibration:
 
 
 PARAMS = ("mu", "cl_a", "cd_a", "power")
-BOUNDS = {"mu": (0.8, 2.5), "cl_a": (0.0, 8.0), "cd_a": (0.3, 2.5), "power": (300e3, 900e3),
-          "drs_factor": (0.3, 1.0)}
+BOUNDS = {"mu": (0.8, 3.2), "cl_a": (0.0, 8.0), "cd_a": (0.3, 2.5), "power": (300e3, 900e3),
+          "drs_factor": (0.3, 1.0), "brake_ratio": (0.6, 1.8), "traction": (0.3, 1.0)}
 PARAMS_DRS = PARAMS + ("drs_factor",)
+PARAMS_GRIP = PARAMS_DRS + ("brake_ratio", "traction")  # surtunme elipsi + cekis
 
 
 def calibrate(base: Vehicle, cases: list[tuple[np.ndarray, Track, RealOnTrack]],
@@ -135,7 +136,8 @@ class JointCalibration:
 
 def calibrate_with_min_time(base: Vehicle, tracks: list[Track], reals: list[RealOnTrack],
                             iterations: int = 4, tol: float = 0.05, knot_spacing: float = 10.0,
-                            log=print, drs: bool = False, relax: float = 0.5) -> JointCalibration:
+                            log=print, drs: bool = False, relax: float = 0.5,
+                            extra: tuple[str, ...] = ()) -> JointCalibration:
     """Araci ve minimum-zaman cizgisini birlikte kalibre eder.
 
     Tek basina calibrate(), araci SABIT bir cizgiye (orn. minimum egrilik)
@@ -150,6 +152,7 @@ def calibrate_with_min_time(base: Vehicle, tracks: list[Track], reals: list[Real
     tol: pist basina tur suresi degisimi bu kadar saniyenin altina inince dur.
     drs: DRS'i modele kat: cizgiler gercek turun DRS bolgeleriyle optimize edilir
          ve drs_factor da uydurulur.
+    extra: ek uydurulacak parametreler (orn. ("brake_ratio", "traction")).
     relax: yeni parametrelerin agirligi (1 = sondumsuz). mu ve ClA birbirinin
            yerine gecebildigi icin sondumsuz yineleme iki cozum arasinda gidip
            gelebiliyor; eski ve yeni degerlerin ortalamasi bunu bastirir.
@@ -158,7 +161,7 @@ def calibrate_with_min_time(base: Vehicle, tracks: list[Track], reals: list[Real
     from .optimize import minimum_curvature_line
 
     vehicle = base
-    params = PARAMS_DRS if drs else PARAMS
+    params = (PARAMS_DRS if drs else PARAMS) + tuple(extra)
     zones = [drs_zones(t, r) if drs else None for t, r in zip(tracks, reals)]
     if drs and vehicle.drs_factor == 1.0:
         vehicle = vehicle.with_(drs_factor=0.7)
@@ -176,12 +179,11 @@ def calibrate_with_min_time(base: Vehicle, tracks: list[Track], reals: list[Real
             vehicle = cal.vehicle.with_(**{p: (1 - relax) * getattr(vehicle, p) + relax * getattr(cal.vehicle, p)
                                            for p in params})
         times = [speed_profile(ln.points, vehicle, drs=z).lap_time for ln, z in zip(lines, zones)]
-        history.append({"iteration": it, "mu": vehicle.mu, "cl_a": vehicle.cl_a,
-                        "cd_a": vehicle.cd_a, "power": vehicle.power,
-                        "drs_factor": vehicle.drs_factor, "lap_times": times,
-                        "rmse": cal.rmse_after})
+        history.append({**{p: getattr(vehicle, p) for p in params}, "iteration": it,
+                        "lap_times": times, "rmse": cal.rmse_after})
         log(f"  tur {it}: mu={vehicle.mu:.3f} ClA={vehicle.cl_a:.2f} CdA={vehicle.cd_a:.2f} "
-            f"P={vehicle.power / 1e3:.0f} kW DRS={vehicle.drs_factor:.2f} | " + ", ".join(f"{t:.2f}" for t in times)
+            f"P={vehicle.power / 1e3:.0f} kW DRS={vehicle.drs_factor:.2f} "
+            f"fren={vehicle.brake_ratio:.2f} cekis={vehicle.traction:.2f} | " + ", ".join(f"{t:.2f}" for t in times)
             + f" | RMSE {cal.rmse_after * 3.6:.1f} km/h")
         if prev is not None and max(abs(a - b) for a, b in zip(times, prev)) < tol:
             break

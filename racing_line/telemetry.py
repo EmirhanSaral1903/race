@@ -102,8 +102,7 @@ def _seconds(dates: list[str], t0: datetime) -> np.ndarray:
     return np.array([(datetime.fromisoformat(d) - t0).total_seconds() for d in dates])
 
 
-def fetch_fastest_lap(track: str, year: int = 2025, session_name: str = "Qualifying") -> RealLap:
-    """Seansin en hizli turunu (konum + hiz/gaz/fren) indirir."""
+def session_key(track: str, year: int, session_name: str = "Qualifying") -> int:
     if track not in OPENF1_CIRCUITS:
         raise ValueError(f"'{track}' icin F1 verisi yok. Secenekler: {', '.join(OPENF1_CIRCUITS)}")
     circuit = OPENF1_CIRCUITS[track]
@@ -111,13 +110,38 @@ def fetch_fastest_lap(track: str, year: int = 2025, session_name: str = "Qualify
                 if s["circuit_short_name"] == circuit]
     if not sessions:
         raise LookupError(f"{year} {circuit} {session_name} seansi bulunamadi.")
-    sk = sessions[0]["session_key"]
+    return sessions[0]["session_key"]
 
-    laps = [l for l in _get("laps", {"session_key": sk})
+
+def session_was_wet(sk: int) -> bool:
+    """Seans sirasinda yagmur kaydedildi mi (OpenF1 weather)."""
+    return any(w.get("rainfall") for w in _get("weather", {"session_key": sk}))
+
+
+def session_drivers(sk: int) -> dict[int, dict]:
+    """surucu numarasi -> OpenF1 surucu kaydi (full_name, team_name, team_colour, ...)."""
+    return {d["driver_number"]: d for d in _get("drivers", {"session_key": sk})}
+
+
+def session_best_laps(sk: int) -> list[dict]:
+    """Gecerli tur suresi olan, pit cikisi olmayan turlar."""
+    return [l for l in _get("laps", {"session_key": sk})
             if l.get("lap_duration") and l.get("date_start") and not l.get("is_pit_out_lap")]
+
+
+def fetch_fastest_lap(track: str, year: int = 2025, session_name: str = "Qualifying",
+                      team: str | None = None) -> RealLap:
+    """Seansin (team verilirse o takimin) en hizli turunu (konum + hiz/gaz/fren) indirir."""
+    sk = session_key(track, year, session_name)
+    drivers = session_drivers(sk)
+    laps = session_best_laps(sk)
+    if team is not None:
+        laps = [l for l in laps if drivers.get(l["driver_number"], {}).get("team_name") == team]
+        if not laps:
+            raise LookupError(f"{year} {track}: {team} icin tur yok.")
     best = min(laps, key=lambda l: l["lap_duration"])
     dn = best["driver_number"]
-    drv = _get("drivers", {"session_key": sk, "driver_number": dn})[0]
+    drv = drivers.get(dn, {})
 
     t0 = datetime.fromisoformat(best["date_start"])
     t1 = t0 + timedelta(seconds=best["lap_duration"])

@@ -33,6 +33,12 @@ class Vehicle:
     cd_a: float          # surukleme katsayisi x on alan [m^2]
     v_max: float = np.inf  # mekanik azami hiz [m/s]
     drs_factor: float = 1.0  # DRS acikken CdA carpani (1 = DRS yok)
+    # Surtunme elipsi: boylamsal (frenleme) tutus = brake_ratio x yanal tutus.
+    # Lastikler frenlemede genellikle yanal yondekinden fazla kuvvet tasir.
+    brake_ratio: float = 1.0
+    # Cekis: hizlanmada kullanilabilen boylamsal tutus orani. Yalnizca arka
+    # tekerlekler iter; agirlik dagilimi ve aero dengesiyle ~0.5-0.7 beklenir.
+    traction: float = 1.0
 
     def downforce(self, v):
         return 0.5 * RHO * self.cl_a * v**2
@@ -59,13 +65,12 @@ VEHICLES: dict[str, Vehicle] = {
     # Modern F1, dusuk-orta bastirma ayari. ~1000 hp, ~800 kg.
     "f1": Vehicle("F1", mass=800, mu=1.7, power=746e3, cl_a=3.5, cd_a=1.3, v_max=97.0),
     # 2025 Monza, Spa ve Suzuka pole turlarinin (OpenF1) hiz verisine ORTAK
-    # kalibrasyon: minimum-zaman cizgisi ve parametreler (DRS dahil) donusumlu
-    # olarak yeniden bulunur (compare.calibrate_with_min_time, drs=True). mu ve
-    # ClA birbirinin yerine gecebildigi icin yineleme iki cozum arasinda gidip
-    # geliyor; degerler son iki turun ortalamasidir. Degerler EFEKTIF
-    # parametrelerdir (orn. guc fiziksel ~750 kW'in altinda cikar).
-    "f1_2025": Vehicle("F1 2025 (kalibre)", mass=800, mu=2.346, power=446e3, cl_a=2.61, cd_a=0.96,
-                       drs_factor=0.72),
+    # kalibrasyon: minimum-zaman cizgisi ve parametreler (DRS, frenleme orani ve
+    # cekis dahil) donusumlu olarak yeniden bulunur (compare.calibrate_with_min_time).
+    # Degerler EFEKTIF parametrelerdir; nokta kutle modeli agirlik transferini
+    # bilmedigi icin bunlari telafi ederler.
+    "f1_2025": Vehicle("F1 2025 (kalibre)", mass=800, mu=2.427, power=630e3, cl_a=2.58, cd_a=1.50,
+                       drs_factor=0.76, brake_ratio=1.06, traction=0.36),
     # GT3 yaris araci (BoP sonrasi tipik degerler).
     "gt3": Vehicle("GT3", mass=1350, mu=1.5, power=370e3, cl_a=2.2, cd_a=1.0),
     # Sportif bir yol araci, yol lastikleri, aero yok.

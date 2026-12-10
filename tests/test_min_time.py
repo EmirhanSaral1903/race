@@ -110,3 +110,12 @@ def test_jax_drs_matches_numpy_and_speeds_up():
     fd = (speed_profile(pts + h * d[:, None] * track.normals, vh, drs=drs).lap_time
           - speed_profile(pts - h * d[:, None] * track.normals, vh, drs=drs).lap_time) / (2 * h)
     assert g @ d == pytest.approx(fd, rel=1e-3, abs=1e-6)
+
+
+def test_jax_matches_numpy_with_brake_ratio_and_traction():
+    track = asymmetric_track()
+    vh = VEHICLES["f1_2025"].with_(brake_ratio=1.3, traction=0.6)
+    alpha = minimum_curvature_line(track).alpha
+    value, _ = make_lap_time(track.center, track.normals, vh)
+    pts = track.center + alpha[:, None] * track.normals
+    assert value(alpha) == pytest.approx(speed_profile(pts, vh).lap_time, abs=1e-5)

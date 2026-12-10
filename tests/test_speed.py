@@ -50,10 +50,13 @@ def test_friction_circle_respected(key):
     prof = speed_profile(pts, vh)
     # Lastigin boylamsal ivmesi = toplam ivme + hava direnci payi (hizlanmada da
     # frenlemede de). ax bir parcanin ortalamasi oldugundan kucuk bir tolerans var.
+    # Surtunme elipsi: hizlanmada boylamsal eksen cekis x frenleme orani kadar.
     tire_long = prof.ax + vh.drag(prof.v) / vh.mass
-    total = np.hypot(tire_long, prof.ay)
+    long_axis = vh.brake_ratio * np.where(tire_long > 0, vh.traction, 1.0)
     v_hi = np.maximum(prof.v, np.roll(prof.v, -1))
-    assert np.all(total <= vh.grip(v_hi) * 1.02 + 0.05)
+    g = vh.grip(v_hi)
+    usage = np.hypot(tire_long / (long_axis * g), prof.ay / g)
+    assert np.all(usage <= 1.02 + 0.05 / g)
     kappa = curvature(pts, curvature_window(pts, CURVATURE_BASELINE))  # modelle ayni taban
     assert np.all(prof.v <= cornering_limit(kappa, vh) + 1e-6)
     assert np.all(prof.v > 0)
@@ -97,3 +100,17 @@ def test_curvature_window_suppresses_point_noise():
     err1 = np.abs(curvature(noisy, 1) - 1 / R).max()
     err3 = np.abs(curvature(noisy, 3) - 1 / R).max()
     assert err3 < err1 / 4
+
+
+def test_traction_limit_slows_acceleration_but_not_braking():
+    from racing_line.speed import _accel, _brake
+    vh = VEHICLES["f1_2025"].with_(power=5e6, traction=1.0, brake_ratio=1.0)  # motor sinirsiz
+    low = vh.with_(traction=0.5)
+    assert _accel(30.0, 0.0, low) < _accel(30.0, 0.0, vh)
+    assert _brake(30.0, 0.0, low) == _brake(30.0, 0.0, vh)
+    strong = vh.with_(brake_ratio=1.4)
+    assert _brake(30.0, 0.0, strong) > _brake(30.0, 0.0, vh)
+    # Daha kotu cekis tur suresini uzatir, daha guclu fren kisaltir.
+    pts = stadium()
+    t = speed_profile(pts, vh).lap_time
+    assert speed_profile(pts, low).lap_time > t > speed_profile(pts, strong).lap_time

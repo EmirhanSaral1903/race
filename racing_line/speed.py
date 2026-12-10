@@ -69,15 +69,19 @@ def cornering_limit(kappa: np.ndarray, vehicle: Vehicle) -> np.ndarray:
 
 
 def _remaining_grip(v: float, kappa: float, vehicle: Vehicle) -> float:
-    """Surtunme cemberinde virajdan arta kalan boylamsal ivme kapasitesi."""
+    """Surtunme elipsinde virajdan arta kalan boylamsal (frenleme) ivme kapasitesi.
+
+    (ax / (b G))^2 + (ay / G)^2 <= 1,  G = yanal tutus, b = brake_ratio
+    """
     total = vehicle.grip(v)
     lat = v * v * abs(kappa)
-    return np.sqrt(max(total * total - lat * lat, 0.0))
+    return vehicle.brake_ratio * np.sqrt(max(total * total - lat * lat, 0.0))
 
 
 def _accel(v: float, kappa: float, vh: Vehicle, drag_scale: float = 1.0) -> float:
     engine = vh.power / (vh.mass * max(v, 1.0))
-    return min(_remaining_grip(v, kappa, vh), engine) - drag_scale * vh.drag(v) / vh.mass
+    traction = vh.traction * _remaining_grip(v, kappa, vh)
+    return min(traction, engine) - drag_scale * vh.drag(v) / vh.mass
 
 
 def _brake(v: float, kappa: float, vh: Vehicle, drag_scale: float = 1.0) -> float:
@@ -111,12 +115,19 @@ def speed_profile(points: np.ndarray, vehicle: Vehicle,
     k, d, vl, sc = kappa[order], ds[order], v_lat[order], scale[order]
 
     # Ileri gecis (hizlanma). Indeks n, dongu basina (0) denk gelir.
+    # Baslangic hizi viraj limitidir; ancak cekis zayifsa uzun bir virajda
+    # direnc araci limitin altina dusurebilir. Tur sonunda varilan hiz daha
+    # dusukse ileri gecis bu hizdan bir kez daha yapilir.
     v = np.empty(n + 1)
     v[0] = vl[0]
-    for i in range(n):
-        limit = vl[(i + 1) % n]
-        v2 = v[i] ** 2 + 2.0 * _accel(v[i], k[i], vehicle, sc[i]) * d[i]
-        v[i + 1] = min(limit, np.sqrt(max(v2, 0.0)))
+    for _ in range(2):
+        for i in range(n):
+            limit = vl[(i + 1) % n]
+            v2 = v[i] ** 2 + 2.0 * _accel(v[i], k[i], vehicle, sc[i]) * d[i]
+            v[i + 1] = min(limit, np.sqrt(max(v2, 0.0)))
+        if v[n] >= v[0]:
+            break
+        v[0] = v[n]
 
     # Geri gecis (frenleme).
     v[n] = v[0] = min(v[0], v[n])
