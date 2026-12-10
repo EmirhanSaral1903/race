@@ -133,6 +133,13 @@ def team_record(year: int, team: str) -> dict:
     return next(r for r in TEAMS if r["year"] == year and r["team"] == team)
 
 
+def season_order(year: int) -> list[dict]:
+    """Sezonun takimlari, ortak pistlerdeki gercek en iyi turlarin ortalamasina gore (hizlidan yavasa)."""
+    recs = [r for r in TEAMS if r["year"] == year]
+    common = set.intersection(*(set(r["laps"]) for r in recs)) or set(recs[0]["laps"])
+    return sorted(recs, key=lambda r: np.mean([r["laps"][t]["real"] for t in common if t in r["laps"]]))
+
+
 # --------------------------------------------------------------------------- #
 # Kenar cubugu
 # --------------------------------------------------------------------------- #
@@ -150,11 +157,9 @@ car_mode = sb.segmented_control("Araç türü", ["F1 takımları", "Genel"], def
                                 label_visibility="collapsed") or "F1 takımları"
 team_rec = None
 if car_mode == "F1 takımları" and TEAMS:
-    c1, c2 = sb.columns([1, 2])
+    c1, c2 = sb.columns([1.15, 2])
     season = c1.selectbox("Sezon", SEASONS)
-    season_teams = sorted((r for r in TEAMS if r["year"] == season),
-                          key=lambda r: np.mean([x["model_error"] + x["real"] for x in r["laps"].values()]))
-    team = c2.selectbox("Takım", [r["team"] for r in season_teams])
+    team = c2.selectbox("Takım", [r["team"] for r in season_order(season)])
     team_rec = team_record(season, team)
     preset = team_vehicle(season, team)
     preset_key = f"{season}_{team}"
@@ -370,7 +375,8 @@ def teams_section() -> None:
         return
     st.markdown(f"**{season}** sezonunun bütün araçları, **{track_name}**'da aynı çizgi üzerinde "
                 f"({line_kind.lower()}). Parametreler her takımın o sezondaki kuru sıralama turlarına "
-                "kalibre edildi; ◆ gerçek en iyi tur (bu pist kalibrasyonda kullanıldıysa).")
+                "kalibre edildi. Çubuk: modelde en hızlı araca fark. ◆: gerçek sıralamada en hızlı takıma "
+                "fark (bu pistin kuru seansı varsa).")
     mask = drs_mask(track) if has_drs else None
     rows = []
     for r in recs:
@@ -388,14 +394,15 @@ def teams_section() -> None:
         text=[f"{format_lap_time(t)}  +{t - best:.3f}" if t > best else format_lap_time(t) for t in times],
         textposition="outside", cliponaxis=False, name="Model",
         hovertemplate="%{y}: %{text}<extra></extra>"))
-    reals = [(r["team"], rt - best) for r, _, rt in rows if rt]
+    best_real = min((rt for _, _, rt in rows if rt), default=None)
+    reals = [(r["team"], rt - best_real) for r, _, rt in rows if rt]
     if reals:
         fig.add_trace(go.Scatter(y=[n for n, _ in reals], x=[g for _, g in reals], mode="markers",
                                  name="Gerçek", marker=dict(symbol="diamond", size=11, color="#fff",
                                                             line=dict(color="#000", width=1))))
     lo = min([0.0] + [g for _, g in reals]) - 0.1
     hi = max([max(times) - best] + [g for _, g in reals])
-    fig.update_xaxes(title_text="en hızlı modele fark [s]", range=[lo, hi * 1.4 + 0.15])
+    fig.update_xaxes(title_text="en hızlıya fark [s]", range=[lo, hi * 1.4 + 0.15])
     st.plotly_chart(layout(fig, 80 + 38 * len(rows), showlegend=bool(reals)), width="stretch")
 
     table = []

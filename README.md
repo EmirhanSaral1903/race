@@ -15,6 +15,7 @@ Gerçek pist verisinden, bir yarış aracının en hızlı turu atmak için izle
 | 3 | Araç modeli ile hız profili ve tur süresi | ✅ |
 | 4 | Gerçek F1 telemetrisiyle (OpenF1) karşılaştırma ve araç kalibrasyonu | ✅ |
 | 5 | Minimum-zaman optimizasyonu ve web arayüzü | ✅ |
+| + | DRS, çekiş sınırı, zaman farkı analizi, 30 takım-sezon aracı | ✅ |
 
 ## Kurulum
 
@@ -30,7 +31,15 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Tarayıcıda `http://localhost:8501` açılır. Pist ve araç seçimi, araç parametreleri için kaydırıcılar (örneğin yağmur için μ'yü düşürmek), minimum eğrilik / minimum zaman çizgisi ve gerçek F1 turuyla karşılaştırma tek ekranda. Harita yakınlaştırılabilir. Hesaplar önbelleğe alınır, yani aynı ayarlar ikinci kez hesaplanmaz.
+Tarayıcıda `http://localhost:8501` açılır (**APEX** arayüzü):
+
+- **Araç seçimi:** 2023–2025 sezonlarının bütün F1 takımları (aşağıda "Takım araçları") veya genel profiller. Bütün parametreler kaydırıcılarla değiştirilebilir (örneğin yağmur için μ'yü düşürmek).
+- **Pist:** DRS bölgeleri işaretli, hıza göre renklenmiş yarış çizgisi; yakınlaştırılabilir.
+- **Telemetri:** hız profili ve pist içindeki konum, gerçek turla üst üste.
+- **Takımlar:** seçili sezonun bütün araçları aynı pistte; modelin ve gerçek sıralamanın en hızlıya farkı.
+- **Zaman farkı:** modelin gerçek turdan nerede kazanıp kaybettiği, viraj viraj.
+
+Hesaplar önbelleğe alınır, yani aynı ayarlar ikinci kez hesaplanmaz.
 
 ## Komut satırı
 
@@ -42,6 +51,9 @@ python -m racing_line --track Silverstone --vehicle f1_2025 --line time
 
 # Gerçek 2025 sıralama turuyla karşılaştır ve aracı kalibre et (internet gerekir)
 python -m racing_line --track Monza --vehicle f1_2025 --compare
+
+# Bir takımın belirli bir sezondaki aracı; karşılaştırma o takımın kendi turuyla
+python -m racing_line --track Suzuka --team Ferrari --season 2024 --compare
 ```
 
 Pist verisi ilk çalıştırmada `data/tracks/` klasörüne indirilir. Grafikler `outputs/` klasörüne yazılır: pist haritası, yarış çizgisi ve hız profili (`<pist>_<araç>_speed.png`).
@@ -50,6 +62,7 @@ Pist verisi ilk çalıştırmada `data/tracks/` klasörüne indirilir. Grafikler
 |-----------|-----------|----------|
 | `--track` | `Monza` | Pist adı (aşağıdaki listeden) |
 | `--vehicle` | `f1` | Araç profili: `f1`, `f1_2025` (gerçek veriye kalibre), `gt3`, `road` |
+| `--team`, `--season` | — | Takım aracı (örn. `--team McLaren --season 2025`); `--vehicle` yerine |
 | `--mu` | profilden | Lastik sürtünme katsayısı (örn. yağmur için düşürün) |
 | `--power` | profilden | Motor gücü [kW] |
 | `--mass` | profilden | Araç kütlesi [kg] |
@@ -318,6 +331,15 @@ Mesafeler bitiş çizgisinden, apeks konumudur (tam tablo [docs/results.md](docs
 
 Bir sonraki iyileştirme adayı lastik yük hassasiyeti ve aracın yön değiştirme dinamiği (en azından basit bir "bisiklet modeli").
 
+### Takım araçları (2023–2025)
+
+Takımlar aracın gerçek özelliklerini yayınlamaz. Bu yüzden her takımın her sezondaki aracı, o sezonun **kuru** sıralama seanslarında takımın en hızlı turlarının hız verisine kalibre edilir ([teams.py](racing_line/teams.py), [scripts/calibrate_teams.py](scripts/calibrate_teams.py)). Sonuç: 3 sezon × 10 takım = **30 araç** ([team_data.py](racing_line/team_data.py)).
+
+- **Veri:** 10 pist (Monza, Spa, Suzuka, Silverstone, Budapest, Austin, Zandvoort, Montreal, Sakhir, Interlagos). OpenF1'in hava verisine göre yağmur kaydedilen seanslar atlanır: 2025'te 10, 2023 ve 2024'te 5'er kuru seans kaldı.
+- **Uydurma:** μ, ClA, CdA, P, DRS çarpanı ve çekiş, takımın kendi DRS bölgeleriyle. Çizgi her pist için sabit (`f1_2025` minimum-zaman). μ ile ClA birbirinin yerine geçebildiği için `f1_2025` değerlerine doğru zayıf bir öncül (prior) eklenir. Hız profili ve Jacobian JAX ile hesaplandığı için bir takım-sezon birkaç saniye sürer.
+- **Doğrulama:** Ortak pistlerdeki ortalama tur süresine göre gerçek ve model sıralaması arasındaki Spearman korelasyonu **2023: 0.96, 2024: 0.95, 2025: 0.85**. 2023'te Red Bull, 2025'te McLaren en hızlı çıkıyor.
+- **Sınırlama:** Pist başına mutlak hata takımdan bağımsız ve sistematik: örneğin Sakhir'de model bütün takımlar için 2–4.5 s hızlı, Zandvoort'ta ~2 s yavaş. Aynı pistte takımlar arasındaki hata yayılımı ise yalnızca 0.2–0.5 s. Yani takımlar arası **karşılaştırma** güvenilir, bazı pistlerde mutlak süre değil. Parametreler efektiftir: bir takımın yüksek gücü, pilotlarının ve kurulumunun etkisini de içerir.
+
 ### Performans notu
 
 Minimum eğrilik çözümünde OSQP toleransı 1e-9'dan 1e-7'ye gevşetildi. Sonuç birebir aynı (polishing adımı kesinliği sağlıyor), süre ise Monza'da 17.6 s'den 2.8 s'ye indi.
@@ -337,12 +359,15 @@ racing_line/
   speed_jax.py  # Faz 5: türevlenebilir tur süresi (JAX)
   delta.py      # model - gerçek zaman farkı ve viraj bölümleri
   drs_data.py   # 2025 DRS bölgeleri (scripts/make_drs_zones.py üretir)
+  teams.py      # takım-sezon araç kalibrasyonu (JAX)
+  team_data.py  # 30 takım-sezon profili (scripts/calibrate_teams.py üretir)
   plot.py       # grafikler
   __main__.py   # komut satırı arayüzü
-app.py          # Faz 5: Streamlit web arayüzü
+app.py          # APEX: Streamlit web arayüzü
 scripts/reproduce.py  # README'deki tüm tabloları yeniden üretir (docs/results.md)
 scripts/drs.py        # DRS etkisi analizi (docs/drs.md)
 scripts/make_drs_zones.py  # DRS bölgelerini OpenF1'den çıkarır
+scripts/calibrate_teams.py # takım araçlarını kalibre eder
 tests/          # pytest testleri (geometri, optimizasyon, hız profili, hizalama, kalibrasyon, DRS, zaman farkı; ağ gerektirmez)
 ```
 
