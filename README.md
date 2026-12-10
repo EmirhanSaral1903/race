@@ -1,8 +1,8 @@
 # race: Yarış Çizgisi Optimizasyonu
 
-Gerçek pist verisinden, bir yarış aracının en hızlı turu atmak için izlemesi gereken çizgiyi (**racing line**) hesaplayan bir Python projesi.
+Gerçek pist verisinden, bir yarış aracının en hızlı turu atmak için izlemesi gereken çizgiyi (**racing line**), bu çizgideki hız profilini ve tur süresini hesaplayan bir Python projesi.
 
-![Monza minimum eğrilik yarış çizgisi](docs/images/Monza_racing_line.png)
+![Monza F1 hız profili](docs/images/Monza_f1_speed.png)
 
 ## Yol haritası
 
@@ -10,7 +10,7 @@ Gerçek pist verisinden, bir yarış aracının en hızlı turu atmak için izle
 |-----|--------|-------|
 | 1 | Pist verisini indirme, yükleme, yeniden örnekleme, çizim | ✅ |
 | 2 | Minimum eğrilik yarış çizgisi | ✅ |
-| 3 | Araç modeli ile hız profili ve tur süresi | ⏳ |
+| 3 | Araç modeli ile hız profili ve tur süresi | ✅ |
 | 4 | FastF1 ile gerçek F1 telemetrisiyle karşılaştırma | ⏳ |
 | 5 | Araç parametreleri, minimum-zaman optimizasyonu, web arayüzü | ⏳ |
 
@@ -25,14 +25,18 @@ pip install -r requirements.txt
 ## Kullanım
 
 ```powershell
-python -m racing_line --track Monza
+python -m racing_line --track Monza --vehicle f1
 ```
 
-Pist verisi ilk çalıştırmada `data/tracks/` klasörüne indirilir. Grafikler `outputs/` klasörüne yazılır.
+Pist verisi ilk çalıştırmada `data/tracks/` klasörüne indirilir. Grafikler `outputs/` klasörüne yazılır: pist haritası, yarış çizgisi ve hız profili (`<pist>_<araç>_speed.png`).
 
 | Parametre | Varsayılan | Açıklama |
 |-----------|-----------|----------|
 | `--track` | `Monza` | Pist adı (aşağıdaki listeden) |
+| `--vehicle` | `f1` | Araç profili: `f1`, `gt3`, `road` |
+| `--mu` | profilden | Lastik sürtünme katsayısı (örn. yağmur için düşürün) |
+| `--power` | profilden | Motor gücü [kW] |
+| `--mass` | profilden | Araç kütlesi [kg] |
 | `--step` | `3.0` | Noktalar arası mesafe [m] |
 | `--vehicle-width` | `2.0` | Araç genişliği [m] |
 | `--safety-margin` | `0.5` | Pist kenarından her iki yanda bırakılan pay [m] |
@@ -44,10 +48,16 @@ Kod içinden kullanım:
 
 ```python
 from racing_line import load_track, minimum_curvature_line
+from racing_line.speed import format_lap_time, speed_profile
+from racing_line.vehicle import VEHICLES
 
 track = load_track("Spa")
 line = minimum_curvature_line(track, vehicle_width=2.0, safety_margin=0.5)
-print(line.length, abs(line.curvature).max())
+
+f1 = VEHICLES["f1"]
+wet = f1.with_(mu=1.1)  # yağmur senaryosu
+for car in (f1, wet):
+    print(car.mu, format_lap_time(speed_profile(line.points, car).lap_time))
 ```
 
 ## Yöntem
@@ -84,8 +94,41 @@ Sonuçlar (varsayılan parametrelerle):
 Doğrulama: Monza'da bağımsız bir L-BFGS-B çözücüsü, bulunan çözümü yalnızca %0.1 iyileştirebiliyor. Bu da Gauss-Newton sonucunun yerel optimumda olduğunu gösteriyor.
 
 **Sınırlamalar:**
-- Minimum eğrilik, minimum tur süresi demek değildir. Çizgi biraz daha uzun olabilir ve hızlanma/frenleme sınırları hesaba katılmaz (Faz 3).
+- Minimum eğrilik, minimum tur süresi demek değildir. Çizgi aracın hızlanma/frenleme özelliklerini bilmez; örneğin bir virajdan erken çıkış için daha keskin girmek gerekebilir (Faz 5: minimum-zaman optimizasyonu).
 - Problem gerçek eğrilikte konveks değildir. Bulunan çözüm, konveks başlangıç noktasına yakın bir yerel optimumdur.
+
+![Monza minimum eğrilik yarış çizgisi](docs/images/Monza_racing_line.png)
+
+### Faz 3: Hız profili ve tur süresi
+
+Araç bir **nokta kütle** olarak modellenir ([vehicle.py](racing_line/vehicle.py)):
+
+- **Sürtünme çemberi:** Toplam ivme $\sqrt{a_x^2 + a_y^2} \le \mu \, (g + F_{down}/m)$. Viraj yaparken kullanılan tutuş, frenleme/hızlanma için kalan tutuşu azaltır.
+- **Aerodinamik bastırma:** $F_{down} = \tfrac12 \rho C_L A v^2$. Hız arttıkça tutuş artar; F1 aracı bu yüzden hızlı virajlarda neredeyse hiç yavaşlamaz.
+- **Hava direnci:** $F_{drag} = \tfrac12 \rho C_D A v^2$. Son hızı sınırlar, frenlemeye yardım eder.
+- **Motor gücü:** İtiş kuvveti en fazla $P/v$.
+
+Hız profili üç adımda hesaplanır ([speed.py](racing_line/speed.py)):
+
+1. **Viraj limiti:** Her noktada $v^2 \kappa \le \mu (g + k v^2)$ koşulundan azami hız çıkarılır.
+2. **İleri geçiş:** Başlangıçtan itibaren, motorun ve kalan tutuşun izin verdiği kadar hızlanılır.
+3. **Geri geçiş:** Sondan başa doğru, her virajın limitine zamanında yavaşlamak için frenleme noktaları bulunur.
+
+Pist kapalı bir döngü olduğu için geçişler, viraj limitinin en düşük olduğu noktadan başlatılır.
+
+| Pist | Araç | Orta çizgi | Yarış çizgisi | Kazanç |
+|------|------|-----------|---------------|--------|
+| Monza | F1 | 1:27.129 | **1:20.463** | 6.7 s |
+| Monza | GT3 | 1:51.252 | **1:44.177** | 7.1 s |
+| Monza | Yol aracı | 2:26.860 | **2:17.669** | 9.2 s |
+| Spa | F1 | 1:55.600 | **1:47.065** | 8.5 s |
+| Spa | GT3 | 2:28.194 | **2:19.303** | 8.9 s |
+| Suzuka | F1 | 1:38.718 | **1:30.895** | 7.8 s |
+| Suzuka | GT3 | 2:05.981 | **1:57.925** | 8.1 s |
+
+Basit bir modele rağmen F1 süreleri, gerçek sıralama turlarının (yaklaşık olarak Monza ~1:19, Spa ~1:44–1:46, Suzuka ~1:28–1:29) birkaç saniye yakınında. Araç parametreleri yaklaşık değerlerdir; Faz 4'te gerçek telemetriyle karşılaştırılıp ayarlanacak. Nokta aralığı 3 m'den 1.5 m'ye düşürüldüğünde Monza tur süresi yalnızca 0.015 s değişiyor.
+
+**Sınırlamalar:** Ağırlık transferi, lastik yük hassasiyeti, vites geçişleri, pist eğimi ve banking yok sayılır. Hızlanmada sürtünme çemberinin tamamı kullanılabilir varsayılır (gerçekte yalnızca çekiş tekerlekleri iter).
 
 ## Proje yapısı
 
@@ -94,9 +137,11 @@ racing_line/
   track.py      # Faz 1: indirme, yükleme, yeniden örnekleme, normaller, sınırlar
   geometry.py   # eğrilik ve yay uzunluğu yardımcıları
   optimize.py   # Faz 2: minimum eğrilik optimizasyonu
+  vehicle.py    # Faz 3: nokta kütle araç modeli ve hazır profiller
+  speed.py      # Faz 3: hız profili ve tur süresi
   plot.py       # grafikler
   __main__.py   # komut satırı arayüzü
-tests/          # pytest testleri (çember, dalgalı pist, sınırlar)
+tests/          # pytest testleri (geometri, optimizasyon, hız profili)
 ```
 
 ## Testler

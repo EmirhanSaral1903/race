@@ -13,6 +13,7 @@ from matplotlib.collections import LineCollection  # noqa: E402
 
 from .geometry import cumulative_distance  # noqa: E402
 from .optimize import RacingLine  # noqa: E402
+from .speed import SpeedProfile, format_lap_time  # noqa: E402
 from .track import Track  # noqa: E402
 
 
@@ -126,3 +127,69 @@ def _save(fig: plt.Figure, out: Path) -> Path:
     fig.savefig(out, dpi=130)
     plt.close(fig)
     return out
+
+
+def _segment_times(p: SpeedProfile) -> np.ndarray:
+    ds = np.linalg.norm(np.roll(p.points, -1, 0) - p.points, axis=1)
+    return 2.0 * ds / (p.v + np.roll(p.v, -1))
+
+
+def plot_speed(track: Track, center: SpeedProfile, race: SpeedProfile, out: Path) -> Path:
+    """Faz 3: hiz haritasi, hiz profili, zaman farki ve g-g diyagrami.
+
+    Orta cizgi ve yaris cizgisi noktalari birebir eslestigi icin (ayni normal
+    uzerindeler) iki profil, orta cizgi boyunca mesafeye gore cizilir.
+    """
+    s = cumulative_distance(track.center)
+    vh = race.vehicle
+
+    fig = plt.figure(figsize=(15, 10), constrained_layout=True)
+    gs = fig.add_gridspec(3, 2, width_ratios=[1.3, 1])
+    ax_map = fig.add_subplot(gs[:, 0])
+    ax_v = fig.add_subplot(gs[0, 1])
+    ax_dt = fig.add_subplot(gs[1, 1], sharex=ax_v)
+    ax_gg = fig.add_subplot(gs[2, 1])
+
+    # Harita: yaris cizgisi, hiza gore renkli.
+    draw_track(ax_map, track)
+    pts = _closed(race.points)
+    lc = LineCollection(np.stack([pts[:-1], pts[1:]], axis=1), cmap="turbo",
+                        linewidths=2.6, zorder=3)
+    lc.set_array(race.v * 3.6)
+    ax_map.add_collection(lc)
+    fig.colorbar(lc, ax=ax_map, shrink=0.6, label="hiz [km/h]")
+    gain = center.lap_time - race.lap_time
+    ax_map.set_title(
+        f"{track.name} - {vh.name}\n"
+        f"Yaris cizgisi {format_lap_time(race.lap_time)}   |   "
+        f"Orta cizgi {format_lap_time(center.lap_time)}   (kazanc {gain:.2f} s)"
+    )
+    ax_map.legend(loc="upper left")
+
+    ax_v.plot(s, center.v * 3.6, color="0.6", lw=0.9, label="Orta cizgi")
+    ax_v.plot(s, race.v * 3.6, color="C3", lw=1.1, label="Yaris cizgisi")
+    ax_v.set_ylabel("hiz [km/h]")
+    ax_v.legend(loc="lower right", fontsize=8)
+    ax_v.grid(alpha=0.3)
+
+    # Birikimli zaman farki: egri yukseldikce yaris cizgisi zaman kazaniyor.
+    delta = np.cumsum(_segment_times(center) - _segment_times(race))
+    ax_dt.fill_between(s, 0, delta, color="C2", alpha=0.3)
+    ax_dt.plot(s, delta, color="C2", lw=1.1)
+    ax_dt.set_ylabel("birikimli kazanc [s]")
+    ax_dt.set_xlabel("orta cizgi boyunca mesafe [m]")
+    ax_dt.grid(alpha=0.3)
+
+    # g-g diyagrami ve tutus siniri (en dusuk / en yuksek hizda).
+    ax_gg.scatter(race.ay / 9.81, race.ax / 9.81, s=3, c=race.v * 3.6, cmap="turbo")
+    th = np.linspace(0, 2 * np.pi, 200)
+    for v_ref, ls in [(race.v.min(), ":"), (race.v.max(), "--")]:
+        r = vh.grip(v_ref) / 9.81
+        ax_gg.plot(r * np.cos(th), r * np.sin(th), color="0.4", ls=ls, lw=0.8,
+                   label=f"tutus siniri @ {v_ref * 3.6:.0f} km/h")
+    ax_gg.set_aspect("equal")
+    ax_gg.set_xlabel("yanal ivme [g]")
+    ax_gg.set_ylabel("boylamsal ivme [g]")
+    ax_gg.legend(loc="upper right", fontsize=7)
+    ax_gg.grid(alpha=0.3)
+    return _save(fig, out)
