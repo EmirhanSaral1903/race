@@ -41,6 +41,7 @@ class RealOnTrack:
     alpha_pos: np.ndarray  # (M,) konumlarin orta cizgiden saga kaymasi [m]
     s_car: np.ndarray    # (K,) hiz orneklerinin s'si, [0, L) [m]
     v_car: np.ndarray    # (K,) [m/s]
+    drs_car: np.ndarray  # (K,) bool, DRS acik
 
 
 def map_real_lap(lap: RealLap, track: Track) -> RealOnTrack:
@@ -54,7 +55,8 @@ def map_real_lap(lap: RealLap, track: Track) -> RealOnTrack:
     s_car = np.interp(lap.t_car[in_car], lap.t_pos, s_cont) % track.length
 
     return RealOnTrack(lap=lap, alignment=al, xy=xy[in_pos], s_pos=s[in_pos],
-                       alpha_pos=alpha[in_pos], s_car=s_car, v_car=lap.speed[in_car])
+                       alpha_pos=alpha[in_pos], s_car=s_car, v_car=lap.speed[in_car],
+                       drs_car=lap.drs[in_car])
 
 
 def speed_at(track: Track, v_on_center_index: np.ndarray, s: np.ndarray) -> np.ndarray:
@@ -162,3 +164,59 @@ def calibrate_with_min_time(base: Vehicle, tracks: list[Track], reals: list[Real
     lines = [minimum_time_line(t, vehicle, start=s, knot_spacing=knot_spacing).line
              for t, s in zip(tracks, starts)]
     return JointCalibration(vehicle=vehicle, lines=lines, history=history)
+
+
+# --------------------------------------------------------------------------- #
+# DRS
+# --------------------------------------------------------------------------- #
+# Siralamada DRS bolgelerinde arka kanat acilir ve hava direnci belirgin
+# bicimde azalir. Temel model bunu bilmez; tek bir CdA tum tur icin ortalama
+# bir deger olur (duzluklerde fazla, viraj cikislarinda az direnc).
+
+def drs_zones(track: Track, real: RealOnTrack) -> np.ndarray:
+    """(N,) bool: gercek turda DRS'in acik oldugu orta cizgi noktalari."""
+    s_c = cumulative_distance(track.center)
+    order = np.argsort(real.s_car)
+    s, d = real.s_car[order], real.drs_car[order].astype(float)
+    L = track.length
+    # Periyodik enterpolasyon: uclara bir tur onceki/sonraki ornekleri ekle.
+    s = np.concatenate([s[-1:] - L, s, s[:1] + L])
+    d = np.concatenate([d[-1:], d, d[:1]])
+    return np.interp(s_c, s, d) > 0.5
+
+
+@dataclass
+class DrsFit:
+    vehicle: Vehicle    # CdA'si DRS KAPALI degeri olan arac
+    factor: float       # DRS acikken direnc carpani (CdA_acik = factor * CdA)
+    rmse_before: float  # [m/s] DRS'siz, verilen aracla
+    rmse_after: float   # [m/s]
+
+
+def fit_drs(base: Vehicle, cases: list[tuple[np.ndarray, Track, RealOnTrack]]) -> DrsFit:
+    """CdA (DRS kapali) ve DRS direnc carpanini gercek hiz verisine uydurur.
+
+    Diger parametreler (mu, ClA, P) sabit tutulur: DRS yalnizca direnci
+    degistirir, bu yuzden ikisi ayri ayri ayirt edilebilir.
+    """
+    base = base.with_(v_max=np.inf)
+    zones = [drs_zones(track, real) for _, track, real in cases]
+
+    def residuals(x, drs_on=True):
+        cd_a, factor = x
+        vh = base.with_(cd_a=cd_a)
+        res = []
+        for (pts, track, real), z in zip(cases, zones):
+            scale = np.where(z, factor, 1.0) if drs_on else None
+            v = speed_at(track, speed_profile(pts, vh, drag_scale=scale).v, real.s_car)
+            res.append((v - real.v_car) / np.sqrt(len(real.v_car)))
+        return np.concatenate(res)
+
+    def rmse(r: np.ndarray) -> float:
+        return float(np.sqrt(np.sum(r**2) / len(cases)))
+
+    sol = least_squares(residuals, [base.cd_a, 0.8], bounds=([0.3, 0.2], [2.5, 1.0]), diff_step=1e-3)
+    cd_a, factor = sol.x
+    return DrsFit(vehicle=base.with_(cd_a=float(cd_a)), factor=float(factor),
+                  rmse_before=rmse(residuals([base.cd_a, 1.0], drs_on=False)),
+                  rmse_after=rmse(sol.fun))

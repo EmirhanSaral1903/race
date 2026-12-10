@@ -95,6 +95,7 @@ class RealLap:
     throttle: np.ndarray  # (K,) [%]
     brake: np.ndarray     # (K,) 0/100
     gear: np.ndarray      # (K,)
+    drs: np.ndarray       # (K,) bool, DRS kanadi acik mi
 
 
 def _seconds(dates: list[str], t0: datetime) -> np.ndarray:
@@ -140,6 +141,8 @@ def fetch_fastest_lap(track: str, year: int = 2025, session_name: str = "Qualify
         throttle=np.array([c["throttle"] for c in car], dtype=float),
         brake=np.array([c["brake"] for c in car], dtype=float),
         gear=np.array([c["n_gear"] for c in car], dtype=float),
+        # OpenF1 DRS kodlari: 10, 12, 14 = acik; 8 = bir sonraki bolgede kullanilabilir.
+        drs=np.array([(c.get("drs") or 0) >= 10 for c in car], dtype=bool),
     )
 
 

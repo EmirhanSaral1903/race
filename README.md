@@ -251,6 +251,21 @@ Düzeltmelerden sonra pürüzsüz bozulmuş başlangıçlar (1.8 m'ye kadar) Mon
 
 **Sınırlamalar:** Amaç fonksiyonu konveks değil ve her yerde türevli değil. Farklı başlangıçlar aynı sonuca yakınsasa da bu bir yerel optimumdur. Tam bir optimal kontrol çözümü (örneğin CasADi ile araç dinamiğiyle birlikte) hâlâ daha kesin olurdu.
 
+### DRS etkisi
+
+Sıralamada DRS bölgelerinde arka kanat açılır ve hava direnci düşer. Temel model tek bir CdA kullandığı için bu değer turun ortalamasıdır: DRS düzlüklerinde fazla, diğer yerlerde az direnç. OpenF1 araç verisindeki `drs` alanı (10/12/14 = açık) ile her pistin DRS bölgeleri gerçek turdan çıkarılır ve hız profiline yerel bir direnç çarpanı eklenir (`speed_profile(..., drag_scale=...)`). Sonra CdA (DRS kapalı) ve DRS çarpanı gerçek hız verisine birlikte uydurulur (`compare.fit_drs`; μ, ClA ve P sabit). Çizgi `f1_2025` minimum-zaman çizgisi. Kaynak: [scripts/drs.py](scripts/drs.py), çıktı [docs/drs.md](docs/drs.md).
+
+| Pist | DRS açık mesafe | DRS çarpanı | Hız RMSE, DRS bölgesinde | DRS'in tur kazancı |
+|------|------|------|------|------|
+| Monza | %27 | 0.82 | 18.1 → 5.3 km/h | 0.44 s |
+| Spa | %16 | 0.77 | 11.2 → 9.5 km/h | 0.40 s |
+| Suzuka | %12 | 0.61 | 8.3 → 4.7 km/h | 0.62 s |
+| Silverstone | %22 | 0.75 | 9.2 → 6.1 km/h | 0.53 s |
+| Budapest | %23 | 0.50 | 9.0 → 5.8 km/h | 0.92 s |
+| Austin | %24 | 0.59 | 9.5 → 6.7 km/h | 0.99 s |
+
+DRS bölgelerindeki hız hatası belirgin şekilde azalıyor; Monza'da düzlüklerdeki sistematik hata neredeyse tamamen kayboluyor. Direnç azalması ortalama ~%33, tur kazancı 0.4–1.0 s. Çarpan pistten piste değişiyor çünkü her pistte ayrı uydurulan CdA, modelin diğer eksiklerini de telafi ediyor (yüksek bastırmalı Budapest'te kapalı CdA yüksek, çarpan düşük çıkıyor). Bu yüzden değerler fiziksel ölçüm değil, efektif tahmindir. DRS henüz `f1_2025` profiline ve minimum-zaman optimizasyonuna eklenmedi.
+
 ### Performans notu
 
 Minimum eğrilik çözümünde OSQP toleransı 1e-9'dan 1e-7'ye gevşetildi. Sonuç birebir aynı (polishing adımı kesinliği sağlıyor), süre ise Monza'da 17.6 s'den 2.8 s'ye indi.
@@ -272,7 +287,8 @@ racing_line/
   __main__.py   # komut satırı arayüzü
 app.py          # Faz 5: Streamlit web arayüzü
 scripts/reproduce.py  # README'deki tüm tabloları yeniden üretir (docs/results.md)
-tests/          # pytest testleri (geometri, optimizasyon, hız profili, hizalama, kalibrasyon; ağ gerektirmez)
+scripts/drs.py        # DRS etkisi analizi (docs/drs.md)
+tests/          # pytest testleri (geometri, optimizasyon, hız profili, hizalama, kalibrasyon, DRS; ağ gerektirmez)
 ```
 
 ## Testler

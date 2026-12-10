@@ -75,19 +75,25 @@ def _remaining_grip(v: float, kappa: float, vehicle: Vehicle) -> float:
     return np.sqrt(max(total * total - lat * lat, 0.0))
 
 
-def _accel(v: float, kappa: float, vh: Vehicle) -> float:
+def _accel(v: float, kappa: float, vh: Vehicle, drag_scale: float = 1.0) -> float:
     engine = vh.power / (vh.mass * max(v, 1.0))
-    return min(_remaining_grip(v, kappa, vh), engine) - vh.drag(v) / vh.mass
+    return min(_remaining_grip(v, kappa, vh), engine) - drag_scale * vh.drag(v) / vh.mass
 
 
-def _brake(v: float, kappa: float, vh: Vehicle) -> float:
-    return _remaining_grip(v, kappa, vh) + vh.drag(v) / vh.mass
+def _brake(v: float, kappa: float, vh: Vehicle, drag_scale: float = 1.0) -> float:
+    return _remaining_grip(v, kappa, vh) + drag_scale * vh.drag(v) / vh.mass
 
 
 def speed_profile(points: np.ndarray, vehicle: Vehicle,
-                  curvature_baseline: float = CURVATURE_BASELINE) -> SpeedProfile:
-    """Kapali bir cizgi icin hiz profili ve tur suresi."""
+                  curvature_baseline: float = CURVATURE_BASELINE,
+                  drag_scale: np.ndarray | None = None) -> SpeedProfile:
+    """Kapali bir cizgi icin hiz profili ve tur suresi.
+
+    drag_scale: (N,) her noktada hava direnci carpani (orn. DRS acikken < 1).
+    Viraj limitini etkilemez; yalnizca hizlanma ve frenlemeyi degistirir.
+    """
     n = len(points)
+    scale = np.ones(n) if drag_scale is None else np.asarray(drag_scale, dtype=float)
     kappa = curvature(points, curvature_window(points, curvature_baseline))
     ds = segment_lengths(points)  # ds[i]: i -> i+1
     v_lat = cornering_limit(kappa, vehicle)
@@ -97,20 +103,20 @@ def speed_profile(points: np.ndarray, vehicle: Vehicle,
     # En sinirlayici noktayi basa al: orada v = v_lat kesin.
     i0 = int(np.argmin(v_lat))
     order = np.roll(np.arange(n), -i0)
-    k, d, vl = kappa[order], ds[order], v_lat[order]
+    k, d, vl, sc = kappa[order], ds[order], v_lat[order], scale[order]
 
     # Ileri gecis (hizlanma). Indeks n, dongu basina (0) denk gelir.
     v = np.empty(n + 1)
     v[0] = vl[0]
     for i in range(n):
         limit = vl[(i + 1) % n]
-        v2 = v[i] ** 2 + 2.0 * _accel(v[i], k[i], vehicle) * d[i]
+        v2 = v[i] ** 2 + 2.0 * _accel(v[i], k[i], vehicle, sc[i]) * d[i]
         v[i + 1] = min(limit, np.sqrt(max(v2, 0.0)))
 
     # Geri gecis (frenleme).
     v[n] = v[0] = min(v[0], v[n])
     for i in range(n - 1, -1, -1):
-        v2 = v[i + 1] ** 2 + 2.0 * _brake(v[i + 1], k[(i + 1) % n], vehicle) * d[i]
+        v2 = v[i + 1] ** 2 + 2.0 * _brake(v[i + 1], k[(i + 1) % n], vehicle, sc[(i + 1) % n]) * d[i]
         v[i] = min(v[i], np.sqrt(v2))
     v = v[:n]
 

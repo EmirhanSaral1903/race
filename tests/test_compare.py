@@ -3,8 +3,9 @@
 import numpy as np
 import pytest
 
-from racing_line.compare import RealOnTrack, calibrate, speed_rmse
+from racing_line.compare import RealOnTrack, calibrate, drs_zones, fit_drs, speed_rmse
 from racing_line.geometry import cumulative_distance
+from racing_line.optimize import minimum_curvature_line
 from racing_line.speed import speed_profile
 from racing_line.telemetry import (OPENF1_UNIT, Alignment, RealLap, align_to_track,
                                    project_to_track, unwrap_distance)
@@ -80,17 +81,27 @@ def test_unwrap_distance_is_monotonic_across_start_line():
     np.testing.assert_allclose(unwrap_distance(s, L), [980.0, 995.0, 1005.0, 1020.0])
 
 
-def synthetic_real_lap(points: np.ndarray, track, vehicle) -> RealOnTrack:
-    """Bilinen bir aracin hiz profilinden uretilmis 'gercek' tur."""
-    prof = speed_profile(points, vehicle)
+DRS_TEST_FACTOR = 0.7
+
+
+def synthetic_real_lap(points: np.ndarray, track, vehicle, drs=None) -> RealOnTrack:
+    """Bilinen bir aracin hiz profilinden uretilmis 'gercek' tur.
+
+    drs: (N,) bool, DRS'in acik oldugu orta cizgi noktalari (verilirse
+    o noktalarda direnc DRS_TEST_FACTOR ile carpilir).
+    """
+    drs = np.zeros(len(points), bool) if drs is None else drs
+    prof = speed_profile(points, vehicle, drag_scale=np.where(drs, DRS_TEST_FACTOR, 1.0))
     s_c = cumulative_distance(track.center)
     idx = np.arange(0, len(s_c), 4)
     lap = RealLap(track=track.name, year=0, driver="Test Surucu", team="", lap_time=prof.lap_time,
                   t_pos=np.zeros(0), xy_raw=np.zeros((0, 2)), t_car=np.zeros(0),
-                  speed=prof.v[idx], throttle=np.zeros(0), brake=np.zeros(0), gear=np.zeros(0))
+                  speed=prof.v[idx], throttle=np.zeros(0), brake=np.zeros(0), gear=np.zeros(0),
+                  drs=drs[idx])
     al = Alignment(1.0, np.eye(2), np.zeros(2), 0.0, 1.0)
     return RealOnTrack(lap=lap, alignment=al, xy=points[idx], s_pos=s_c[idx],
-                       alpha_pos=np.zeros(len(idx)), s_car=s_c[idx], v_car=prof.v[idx])
+                       alpha_pos=np.zeros(len(idx)), s_car=s_c[idx], v_car=prof.v[idx],
+                       drs_car=drs[idx])
 
 
 def test_calibration_recovers_known_vehicle():
@@ -104,3 +115,18 @@ def test_calibration_recovers_known_vehicle():
     assert cal.rmse_after < 0.5  # m/s
     assert speed_profile(pts, cal.vehicle).lap_time == pytest.approx(real.lap.lap_time, abs=0.1)
     assert speed_rmse(pts, track, real, cal.vehicle) == pytest.approx(cal.rmse_after, rel=1e-6)
+
+
+def test_drs_fit_recovers_drag_reduction():
+    track = asymmetric_track()
+    vh = VEHICLES["f1_2025"].with_(v_max=float("inf"))
+    line = minimum_curvature_line(track)
+    v = speed_profile(line.points, vh).v
+    drs = v > np.quantile(v, 0.6)  # en hizli %40: "duzlukler"
+    real = synthetic_real_lap(line.points, track, vh, drs=drs)
+
+    zones = drs_zones(track, real)
+    assert np.mean(zones == drs) > 0.95
+    fit = fit_drs(vh, [(line.points, track, real)])
+    assert fit.factor == pytest.approx(DRS_TEST_FACTOR, abs=0.03)
+    assert fit.rmse_after < fit.rmse_before
