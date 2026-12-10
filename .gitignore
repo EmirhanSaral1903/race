@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Indirilen pist verisi (TUMFTM, LGPL-3.0) - calisma aninda indirilir
+data/
+
+# Uretilen ciktilar (ornekleri docs/images altinda)
+outputs/
