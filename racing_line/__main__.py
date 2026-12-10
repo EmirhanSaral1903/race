@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 
 from .optimize import minimum_curvature_line
-from .plot import plot_racing_line, plot_speed, plot_track, summary
+from .plot import plot_comparison, plot_racing_line, plot_speed, plot_track, summary
 from .speed import format_lap_time, speed_profile
 from .track import AVAILABLE_TRACKS, load_track
 from .vehicle import VEHICLES
@@ -22,6 +22,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--step", type=float, default=3.0, help="Nokta araligi [m]")
     p.add_argument("--vehicle-width", type=float, default=2.0, help="Arac genisligi [m]")
     p.add_argument("--safety-margin", type=float, default=0.5, help="Her iki yanda guvenlik payi [m]")
+    p.add_argument("--compare", action="store_true",
+                   help="Gercek F1 siralama turuyla karsilastir ve araci kalibre et (OpenF1)")
+    p.add_argument("--year", type=int, default=2025, help="Karsilastirma sezonu (--compare ile)")
     p.add_argument("--out", type=Path, default=Path("outputs"))
     args = p.parse_args(argv)
 
@@ -53,6 +56,39 @@ def main(argv: list[str] | None = None) -> None:
     print("\nYaris cizgisi:", plot_racing_line(line, args.out / f"{track.name}_racing_line.png"))
     print("Hiz profili:  ", plot_speed(track, center_prof, race_prof,
                                        args.out / f"{track.name}_{args.vehicle}_speed.png"))
+
+    if args.compare:
+        compare_with_real(track, line, vehicle, args.year, args.out)
+
+
+def compare_with_real(track, line, vehicle, year: int, out: Path) -> None:
+    from .compare import calibrate, map_real_lap
+    from .telemetry import fetch_fastest_lap
+
+    lap = fetch_fastest_lap(track.name, year)
+    real = map_real_lap(lap, track)
+    al = real.alignment
+    print(f"\nGercek tur: {lap.year} {lap.driver} ({lap.team}) {format_lap_time(lap.lap_time)}")
+    print(f"Hizalama: RMS {al.rms:.1f} m, kapsama %{al.coverage * 100:.0f}")
+    if not al.ok:
+        print("UYARI: Gercek tur pist verisine iyi oturmuyor. Pist duzeni TUMFTM verisinden "
+              "(~2019) sonra degismis olabilir; karsilastirma guvenilir degil.")
+
+    cal = calibrate(vehicle, [(line.points, track, real)])
+    vc = cal.vehicle
+    preset_prof = speed_profile(line.points, vehicle)
+    cal_prof = speed_profile(line.points, vc)
+    print(f"Kalibre parametreler: mu={vc.mu:.2f} ClA={vc.cl_a:.2f} CdA={vc.cd_a:.2f} P={vc.power / 1e3:.0f} kW")
+    print(f"{'':16}{'tur suresi':>12}{'fark':>10}{'hiz RMSE':>12}")
+    print(f"{'Gercek':16}{format_lap_time(lap.lap_time):>12}")
+    for name, prof, err in [("Model (hazir)", preset_prof, cal.rmse_before),
+                            ("Model (kalibre)", cal_prof, cal.rmse_after)]:
+        print(f"{name:16}{format_lap_time(prof.lap_time):>12}{prof.lap_time - lap.lap_time:>+9.2f}s"
+              f"{err * 3.6:>8.1f} km/h")
+    path = plot_comparison(track, line, real, preset_prof, cal_prof,
+                           {"preset": cal.rmse_before, "calibrated": cal.rmse_after},
+                           out / f"{track.name}_{year}_compare.png")
+    print("Karsilastirma:", path)
 
 
 if __name__ == "__main__":

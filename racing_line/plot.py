@@ -193,3 +193,91 @@ def plot_speed(track: Track, center: SpeedProfile, race: SpeedProfile, out: Path
     ax_gg.legend(loc="upper right", fontsize=7)
     ax_gg.grid(alpha=0.3)
     return _save(fig, out)
+
+
+def plot_comparison(track: Track, line: RacingLine, real, preset: SpeedProfile,
+                    calibrated: SpeedProfile, rmse: dict[str, float], out: Path) -> Path:
+    """Faz 4: gercek tur ile modelin karsilastirmasi.
+
+    real: compare.RealOnTrack (dongusel import olmasin diye tip verilmedi).
+    rmse: {"preset": m/s, "calibrated": m/s}
+    """
+    lap = real.lap
+    s_c = cumulative_distance(track.center)
+    L = track.length
+    fig = plt.figure(figsize=(16, 11), constrained_layout=True)
+    gs = fig.add_gridspec(3, 2, width_ratios=[1.1, 1.4])
+    ax_map = fig.add_subplot(gs[:2, 0])
+    ax_tab = fig.add_subplot(gs[2, 0])
+    ax_v = fig.add_subplot(gs[0, 1])
+    ax_dv = fig.add_subplot(gs[1, 1], sharex=ax_v)
+    ax_a = fig.add_subplot(gs[2, 1], sharex=ax_v)
+
+    # Harita: bizim cizgi + gercek konumlar; en keskin viraja yakinlastirma.
+    draw_track(ax_map, track)
+    pts = _closed(line.points)
+    ax_map.plot(pts[:, 0], pts[:, 1], color="C3", lw=1.4, label="Model yaris cizgisi")
+    ax_map.scatter(real.xy[:, 0], real.xy[:, 1], s=6, color="C0", zorder=4,
+                   label=f"Gercek ({lap.driver.split()[-1].title()})")
+    ax_map.legend(loc="upper left", fontsize=8)
+    ax_map.set_title(f"{track.name} {lap.year} siralama - {lap.driver}, {lap.team}")
+    i = int(np.argmax(np.abs(track.curvature)))
+    cx, cy = track.center[i]
+    ins = ax_map.inset_axes([0.52, 0.03, 0.46, 0.38])
+    draw_track(ins, track)
+    ins.plot(pts[:, 0], pts[:, 1], color="C3", lw=1.6)
+    ins.scatter(real.xy[:, 0], real.xy[:, 1], s=14, color="C0", zorder=4)
+    ins.set_xlim(cx - 120, cx + 120)
+    ins.set_ylim(cy - 120, cy + 120)
+    for a in (ins,):
+        a.set_xticks([]); a.set_yticks([]); a.set_xlabel(""); a.set_ylabel("")
+    ax_map.indicate_inset_zoom(ins, edgecolor="0.3")
+
+    # Hiz karsilastirmasi.
+    o = np.argsort(real.s_car)
+    ax_v.plot(real.s_car[o], real.v_car[o] * 3.6, ".", ms=3, color="C0", label="Gercek")
+    ax_v.plot(s_c, preset.v * 3.6, color="0.6", lw=1.0, label=f"Model: {preset.vehicle.name}")
+    ax_v.plot(s_c, calibrated.v * 3.6, color="C3", lw=1.1, label=f"Model: {calibrated.vehicle.name}")
+    ax_v.set_ylabel("hiz [km/h]")
+    ax_v.legend(loc="lower right", fontsize=8)
+    ax_v.grid(alpha=0.3)
+
+    # Hiz farki (model - gercek), gercek orneklerde.
+    for prof, color, lbl in [(preset, "0.6", "hazir"), (calibrated, "C3", "kalibre")]:
+        v_model = np.interp(real.s_car, np.append(s_c, L), np.append(prof.v, prof.v[0]))
+        ax_dv.plot(real.s_car[o], (v_model - real.v_car)[o] * 3.6, color=color, lw=0.9, label=lbl)
+    ax_dv.axhline(0, color="0.3", lw=0.6)
+    ax_dv.set_ylabel("model - gercek [km/h]")
+    ax_dv.legend(loc="lower right", fontsize=8)
+    ax_dv.grid(alpha=0.3)
+
+    # Yanal konum: pist icinde nerede?
+    ax_a.fill_between(s_c, -track.width_left, track.width_right, color="0.85", label="Pist")
+    ax_a.plot(s_c, line.alpha, color="C3", lw=1.0, label="Model yaris cizgisi")
+    ax_a.plot(real.s_pos, real.alpha_pos, ".", ms=4, color="C0", label="Gercek")
+    ax_a.set_ylabel("saga kayma [m]")
+    ax_a.set_xlabel("orta cizgi boyunca mesafe [m]")
+    ax_a.legend(loc="upper right", fontsize=8)
+    ax_a.grid(alpha=0.3)
+    ax_v.set_xlim(0, L)
+
+    # Ozet tablo.
+    ax_tab.axis("off")
+    vc = calibrated.vehicle
+    rows = [
+        ["Tur suresi", format_lap_time(lap.lap_time), format_lap_time(preset.lap_time),
+         format_lap_time(calibrated.lap_time)],
+        ["Fark", "-", f"{preset.lap_time - lap.lap_time:+.2f} s", f"{calibrated.lap_time - lap.lap_time:+.2f} s"],
+        ["Hiz RMSE", "-", f"{rmse['preset'] * 3.6:.1f} km/h", f"{rmse['calibrated'] * 3.6:.1f} km/h"],
+        ["Maks hiz", f"{real.v_car.max() * 3.6:.0f} km/h", f"{preset.v.max() * 3.6:.0f} km/h",
+         f"{calibrated.v.max() * 3.6:.0f} km/h"],
+        ["Kalibre parametreler", "", "",
+         f"mu={vc.mu:.2f} ClA={vc.cl_a:.2f}\nCdA={vc.cd_a:.2f} P={vc.power / 1e3:.0f} kW"],
+        ["Hizalama hatasi", f"{real.alignment.rms:.1f} m", "", ""],
+    ]
+    table = ax_tab.table(cellText=rows, colLabels=["", "Gercek", "Model (hazir)", "Model (kalibre)"],
+                         loc="center", cellLoc="center")
+    table.auto_set_font_size(False)
+    table.set_fontsize(9)
+    table.scale(1, 1.9)
+    return _save(fig, out)

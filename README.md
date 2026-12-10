@@ -11,7 +11,7 @@ Gerçek pist verisinden, bir yarış aracının en hızlı turu atmak için izle
 | 1 | Pist verisini indirme, yükleme, yeniden örnekleme, çizim | ✅ |
 | 2 | Minimum eğrilik yarış çizgisi | ✅ |
 | 3 | Araç modeli ile hız profili ve tur süresi | ✅ |
-| 4 | FastF1 ile gerçek F1 telemetrisiyle karşılaştırma | ⏳ |
+| 4 | Gerçek F1 telemetrisiyle (OpenF1) karşılaştırma ve araç kalibrasyonu | ✅ |
 | 5 | Araç parametreleri, minimum-zaman optimizasyonu, web arayüzü | ⏳ |
 
 ## Kurulum
@@ -26,6 +26,9 @@ pip install -r requirements.txt
 
 ```powershell
 python -m racing_line --track Monza --vehicle f1
+
+# Gerçek 2025 sıralama turuyla karşılaştır ve aracı kalibre et (internet gerekir)
+python -m racing_line --track Monza --vehicle f1_2025 --compare
 ```
 
 Pist verisi ilk çalıştırmada `data/tracks/` klasörüne indirilir. Grafikler `outputs/` klasörüne yazılır: pist haritası, yarış çizgisi ve hız profili (`<pist>_<araç>_speed.png`).
@@ -33,13 +36,15 @@ Pist verisi ilk çalıştırmada `data/tracks/` klasörüne indirilir. Grafikler
 | Parametre | Varsayılan | Açıklama |
 |-----------|-----------|----------|
 | `--track` | `Monza` | Pist adı (aşağıdaki listeden) |
-| `--vehicle` | `f1` | Araç profili: `f1`, `gt3`, `road` |
+| `--vehicle` | `f1` | Araç profili: `f1`, `f1_2025` (gerçek veriye kalibre), `gt3`, `road` |
 | `--mu` | profilden | Lastik sürtünme katsayısı (örn. yağmur için düşürün) |
 | `--power` | profilden | Motor gücü [kW] |
 | `--mass` | profilden | Araç kütlesi [kg] |
 | `--step` | `3.0` | Noktalar arası mesafe [m] |
 | `--vehicle-width` | `2.0` | Araç genişliği [m] |
 | `--safety-margin` | `0.5` | Pist kenarından her iki yanda bırakılan pay [m] |
+| `--compare` | kapalı | Seansın en hızlı turunu OpenF1'den indirip modelle karşılaştırır |
+| `--year` | `2025` | Karşılaştırma sezonu |
 | `--out` | `outputs` | Çıktı klasörü |
 
 **Pistler:** Austin, BrandsHatch, Budapest, Catalunya, Hockenheim, IMS, Melbourne, MexicoCity, Montreal, Monza, MoscowRaceway, Norisring, Nuerburgring, Oschersleben, Sakhir, SaoPaulo, Sepang, Shanghai, Silverstone, Sochi, Spa, Spielberg, Suzuka, YasMarina, Zandvoort
@@ -130,6 +135,49 @@ Basit bir modele rağmen F1 süreleri, gerçek sıralama turlarının (yaklaşı
 
 **Sınırlamalar:** Ağırlık transferi, lastik yük hassasiyeti, vites geçişleri, pist eğimi ve banking yok sayılır. Hızlanmada sürtünme çemberinin tamamı kullanılabilir varsayılır (gerçekte yalnızca çekiş tekerlekleri iter).
 
+### Faz 4: Gerçek telemetriyle karşılaştırma
+
+![Monza 2025 karşılaştırması](docs/images/Monza_2025_compare.png)
+
+**Veri:** [OpenF1](https://openf1.org) API'sinden seansın en hızlı turunun konum (x, y) ve araç verisi (hız, gaz, fren, vites) alınır ([telemetry.py](racing_line/telemetry.py)). Örnekleme ~3.7 Hz'dir; 340 km/h'de iki örnek arası ~25 m. FastF1 başlangıçta düşünülmüştü, ancak kullandığı F1 zamanlama arşivi artık F1 hesabı istiyor (HTTP 401). OpenF1 geçmiş veriyi hesapsız sunuyor. Yanıtlar `data/openf1/` altında önbelleğe alınır.
+
+**Hizalama:** OpenF1 koordinatları desimetre cinsinden ve farklı bir eksen takımındadır. Gerçek tur, sabit ölçekte (0.1) döndürme + öteleme (gerekirse yansıma) ile ICP kullanılarak pist orta çizgisine oturtulur. Birden çok başlangıç açısı denenir. Ölçek serbest bırakıldığında ICP bazı pistlerde bütün noktaları tek bir yere büzüp sahte bir "sıfır hata" çözümüne kaçıyordu; ölçek bu yüzden sabittir.
+
+| Pist | Hizalama RMS | Durum |
+|------|------|------|
+| Suzuka, Monza, Budapest, Spa, Austin, Silverstone | 1.7 – 3.8 m | ✅ |
+| Melbourne, Catalunya, Yas Marina | 5.6 – 8.4 m | ⚠️ Düzen değişmiş (TUMFTM verisi ~2019) |
+
+Kötü uyum (RMS > 4 m ya da kapsama < %95) otomatik olarak uyarı verir.
+
+**Kalibrasyon** ([compare.py](racing_line/compare.py)): Araç parametreleri $(\mu, C_LA, C_DA, P)$, gerçek hız verisine en küçük karelerle uydurulur. Model hızları bizim yarış çizgimiz üzerinde hesaplanır.
+
+Çapraz doğrulama (2025 sıralama, pole turları):
+
+| Kalibre edilen | Monza (1:18.792) | Spa (1:40.562) | Suzuka (1:26.983) |
+|------|------|------|------|
+| Hazır `f1` profili | +1.67 s | +6.50 s | +3.91 s |
+| Yalnız Monza | *−0.15 s* | +1.02 s | −0.64 s |
+| Yalnız Spa | −0.65 s | *+1.10 s* | −2.00 s |
+| Yalnız Suzuka | +1.93 s | +2.32 s | *−0.17 s* |
+| Üçü birlikte → `f1_2025` | +0.43 s | +0.89 s | −1.08 s |
+
+`f1_2025` profilinin kalibrasyonda **hiç kullanılmamış** pistlerdeki tahmini:
+
+| Pist | Gerçek pole | Model | Fark |
+|------|------|------|------|
+| Silverstone | 1:24.892 | 1:24.463 | −0.43 s |
+| Budapest | 1:14.890 | 1:15.643 | +0.75 s |
+| Austin | 1:32.510 | 1:31.962 | −0.55 s |
+
+**Bulgular:**
+- Gerçek pilotların çizgisi, minimum eğrilik çizgisini pistin büyük kısmında birkaç metre içinde takip ediyor (yukarıdaki görselde alttaki panel). Şikanlarda dışarıdan girip apekse değme deseni neredeyse aynı.
+- Tur süresi iyi tahmin edilse de nokta nokta hız hatası (RMSE) 12–23 km/h civarında kalıyor. Zaman ve konum eşlemesi kontrol edildi ve doğru; fark modelin yapısından geliyor:
+  - Sıralamada DRS açık olduğu için düzlüklerde direnç daha düşük.
+  - Gerçek çizgi bazı virajlarda farklı (örneğin Parabolica öncesi sola daha erken geçiş).
+  - Nokta kütle modelinde ağırlık transferi yok.
+- Kalibre parametreler fiziksel değil **efektif** değerlerdir. Model eksik etkileri bu parametrelerle telafi eder; örneğin bulunan güç (~475 kW), gerçek ~750 kW'ın altında.
+
 ## Proje yapısı
 
 ```
@@ -139,9 +187,11 @@ racing_line/
   optimize.py   # Faz 2: minimum eğrilik optimizasyonu
   vehicle.py    # Faz 3: nokta kütle araç modeli ve hazır profiller
   speed.py      # Faz 3: hız profili ve tur süresi
+  telemetry.py  # Faz 4: OpenF1 verisi, hizalama (ICP), izdüşüm
+  compare.py    # Faz 4: gerçek-model karşılaştırması ve kalibrasyon
   plot.py       # grafikler
   __main__.py   # komut satırı arayüzü
-tests/          # pytest testleri (geometri, optimizasyon, hız profili)
+tests/          # pytest testleri (geometri, optimizasyon, hız profili, hizalama, kalibrasyon; ağ gerektirmez)
 ```
 
 ## Testler
