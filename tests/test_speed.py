@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
 
-from racing_line.geometry import curvature
+from racing_line.geometry import curvature, curvature_window
 from racing_line.optimize import minimum_curvature_line
-from racing_line.speed import cornering_limit, format_lap_time, speed_profile
+from racing_line.speed import CURVATURE_BASELINE, cornering_limit, format_lap_time, speed_profile
 from racing_line.vehicle import VEHICLES, G
 
 from test_racing_line import circle, make_track, wavy_track
@@ -54,7 +54,8 @@ def test_friction_circle_respected(key):
     total = np.hypot(tire_long, prof.ay)
     v_hi = np.maximum(prof.v, np.roll(prof.v, -1))
     assert np.all(total <= vh.grip(v_hi) * 1.02 + 0.05)
-    assert np.all(prof.v <= cornering_limit(curvature(pts), vh) + 1e-6)
+    kappa = curvature(pts, curvature_window(pts, CURVATURE_BASELINE))  # modelle ayni taban
+    assert np.all(prof.v <= cornering_limit(kappa, vh) + 1e-6)
     assert np.all(prof.v > 0)
 
 
@@ -83,3 +84,16 @@ def test_more_grip_is_faster():
 def test_format_lap_time():
     assert format_lap_time(80.463) == "1:20.463"
     assert format_lap_time(59.0) == "0:59.000"
+
+
+def test_curvature_window_suppresses_point_noise():
+    # 2 cm'lik nokta gurultusu, genis tabanli egrilikte cok daha az etki yapar;
+    # cember uzerinde ise taban sonucu degistirmez.
+    R = 100.0
+    pts = circle(R, n=210)  # ~3 m aralik
+    for k in (1, 3):
+        np.testing.assert_allclose(curvature(pts, k), 1 / R, rtol=1e-9)
+    noisy = pts + np.random.default_rng(0).normal(0, 0.02, pts.shape)
+    err1 = np.abs(curvature(noisy, 1) - 1 / R).max()
+    err3 = np.abs(curvature(noisy, 3) - 1 / R).max()
+    assert err3 < err1 / 4

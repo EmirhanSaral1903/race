@@ -31,7 +31,15 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .geometry import curvature, segment_lengths
+from .geometry import curvature, curvature_window, segment_lengths
+
+# Hiz modelinde egrilik, her iki yanda bu kadar metre otedeki noktalardan
+# gecen cemberle hesaplanir. 3 m aralikli komsu noktalar kullanildiginda 2 cm'lik
+# bir kivrim ~0.004 1/m egrilik gurultusu yaratiyordu (aero esigi ~0.006
+# mertebesinde): tur suresi santimetrik dalgalanmalara fiziksel olmayan sekilde
+# duyarliydi. Cember uzerinde sonuc tabandan bagimsiz oldugundan viraj
+# yaricaplari bozulmaz.
+CURVATURE_BASELINE = 9.0  # [m]
 from .vehicle import G, RHO, Vehicle
 
 
@@ -76,10 +84,11 @@ def _brake(v: float, kappa: float, vh: Vehicle) -> float:
     return _remaining_grip(v, kappa, vh) + vh.drag(v) / vh.mass
 
 
-def speed_profile(points: np.ndarray, vehicle: Vehicle) -> SpeedProfile:
+def speed_profile(points: np.ndarray, vehicle: Vehicle,
+                  curvature_baseline: float = CURVATURE_BASELINE) -> SpeedProfile:
     """Kapali bir cizgi icin hiz profili ve tur suresi."""
     n = len(points)
-    kappa = curvature(points)
+    kappa = curvature(points, curvature_window(points, curvature_baseline))
     ds = segment_lengths(points)  # ds[i]: i -> i+1
     v_lat = cornering_limit(kappa, vehicle)
     if not np.isfinite(v_lat).any():

@@ -22,6 +22,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from .geometry import curvature_window
+from .speed import CURVATURE_BASELINE
 from .vehicle import G, RHO, Vehicle
 
 jax.config.update("jax_enable_x64", True)
@@ -34,10 +36,11 @@ def _safe_sqrt(x):
     return jnp.sqrt(jnp.maximum(x, _EPS))
 
 
-def _curvature(p):
-    a = p - jnp.roll(p, 1, axis=0)
-    b = jnp.roll(p, -1, axis=0) - p
-    c = jnp.roll(p, -1, axis=0) - jnp.roll(p, 1, axis=0)
+def _curvature(p, k: int):
+    """speed.py ile ayni: i-k, i, i+k noktalarindan gecen cember."""
+    a = p - jnp.roll(p, k, axis=0)
+    b = jnp.roll(p, -k, axis=0) - p
+    c = jnp.roll(p, -k, axis=0) - jnp.roll(p, k, axis=0)
     cross = a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]
     norm = lambda v: _safe_sqrt(jnp.sum(v * v, axis=1))  # noqa: E731
     return 2.0 * cross / (norm(a) * norm(b) * norm(c))
@@ -49,11 +52,11 @@ def _params(vh: Vehicle) -> tuple[float, ...]:
             0.5 * RHO * float(vh.cl_a), 0.5 * RHO * float(vh.cd_a), float(v_max))
 
 
-@partial(jax.jit, static_argnums=())
-def _lap_time(points, params):
+@partial(jax.jit, static_argnums=(2,))
+def _lap_time(points, params, k_window: int):
     mass, mu, power, k_down, k_drag, v_max = params
     n = points.shape[0]
-    kappa = _curvature(points)
+    kappa = _curvature(points, k_window)
     ds = _safe_sqrt(jnp.sum((jnp.roll(points, -1, axis=0) - points) ** 2, axis=1))
 
     # Viraj limiti (bastirma kuvveti dahil).
@@ -106,14 +109,20 @@ def _lap_time(points, params):
     return jnp.sum(2.0 * d / (v_all[:-1] + v_all[1:]))
 
 
-def make_lap_time(center: np.ndarray, normals: np.ndarray, vehicle: Vehicle):
-    """alpha -> (tur suresi, gradyan) fonksiyonu dondurur (NumPy girdi/cikti)."""
+def make_lap_time(center: np.ndarray, normals: np.ndarray, vehicle: Vehicle,
+                  curvature_baseline: float = CURVATURE_BASELINE):
+    """alpha -> (tur suresi, gradyan) fonksiyonu dondurur (NumPy girdi/cikti).
+
+    Egrilik tabani (nokta sayisi) orta cizginin nokta araligindan bir kez
+    hesaplanir; cizgi kaydikca aralik birkac yuzde degisse de taban sabit kalir.
+    """
+    k_window = curvature_window(center, curvature_baseline)
     c = jnp.asarray(center)
     nrm = jnp.asarray(normals)
     params = tuple(jnp.asarray(x) for x in _params(vehicle))
 
     def t_of_alpha(alpha):
-        return _lap_time(c + alpha[:, None] * nrm, params)
+        return _lap_time(c + alpha[:, None] * nrm, params, k_window)
 
     vg = jax.jit(jax.value_and_grad(t_of_alpha))
     f = jax.jit(t_of_alpha)

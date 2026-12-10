@@ -108,7 +108,7 @@ Sonuçlar (varsayılan parametrelerle):
 |------|------|------|------|
 | Monza | 0.361 | 0.194 (−46%) | 11.0 m → 20.7 m |
 | Spa | 0.604 | 0.424 (−30%) | 11.9 m → 20.2 m |
-| Suzuka | 0.485 | 0.365 (−25%) | 11.9 m → 20.6 m |
+| Suzuka | 0.485 | 0.364 (−25%) | 11.9 m → 20.6 m |
 
 Doğrulama: Monza'da bağımsız bir L-BFGS-B çözücüsü, bulunan çözümü yalnızca %0.1 iyileştirebiliyor. Bu da Gauss-Newton sonucunun yerel optimumda olduğunu gösteriyor.
 
@@ -137,15 +137,17 @@ Pist kapalı bir döngü olduğu için geçişler, viraj limitinin en düşük o
 
 | Pist | Araç | Orta çizgi | Yarış çizgisi | Kazanç |
 |------|------|-----------|---------------|--------|
-| Monza | F1 | 1:27.129 | **1:20.463** | 6.7 s |
-| Monza | GT3 | 1:51.252 | **1:44.177** | 7.1 s |
-| Monza | Yol aracı | 2:26.860 | **2:17.669** | 9.2 s |
-| Spa | F1 | 1:55.600 | **1:47.065** | 8.5 s |
-| Spa | GT3 | 2:28.194 | **2:19.303** | 8.9 s |
-| Suzuka | F1 | 1:38.718 | **1:30.895** | 7.8 s |
-| Suzuka | GT3 | 2:05.981 | **1:57.925** | 8.1 s |
+| Monza | F1 | 1:26.618 | **1:20.175** | 6.4 s |
+| Monza | GT3 | 1:50.738 | **1:43.909** | 6.8 s |
+| Monza | Yol aracı | 2:26.193 | **2:17.350** | 8.8 s |
+| Spa | F1 | 1:54.921 | **1:46.804** | 8.1 s |
+| Spa | GT3 | 2:27.495 | **2:19.007** | 8.5 s |
+| Suzuka | F1 | 1:38.188 | **1:30.684** | 7.5 s |
+| Suzuka | GT3 | 2:05.483 | **1:57.718** | 7.8 s |
 
-Basit bir modele rağmen F1 süreleri, gerçek sıralama turlarının (yaklaşık olarak Monza ~1:19, Spa ~1:44–1:46, Suzuka ~1:28–1:29) birkaç saniye yakınında. Araç parametreleri yaklaşık değerlerdir; Faz 4'te gerçek telemetriyle karşılaştırılıp ayarlanacak. Nokta aralığı 3 m'den 1.5 m'ye düşürüldüğünde Monza tur süresi yalnızca 0.015 s değişiyor.
+Basit bir modele rağmen F1 süreleri, gerçek sıralama turlarının (yaklaşık olarak Monza ~1:19, Spa ~1:44–1:46, Suzuka ~1:28–1:29) birkaç saniye yakınında. Araç parametreleri yaklaşık değerlerdir; Faz 4'te gerçek telemetriyle karşılaştırılıp ayarlanacak. Nokta aralığı 3 m'den 1.5 m'ye düşürüldüğünde Monza tur süresi yalnızca 0.028 s değişiyor.
+
+**Eğrilik tabanı:** Hız modelinde eğrilik komşu noktalardan değil, her iki yanda ~9 m ötedeki noktalardan geçen çemberle hesaplanır (`CURVATURE_BASELINE`). 3 m aralıklı komşu noktalarla 2 cm'lik bir kıvrım bile ~0.004 1/m eğrilik gürültüsü yaratıyordu; bu, F1 aracının aerodinamik eşiği (~0.006 1/m) mertebesinde. Gerçek bir çemberde sonuç tabandan bağımsız olduğu için viraj yarıçapları değişmez; yalnızca fiziksel olmayan santimetrik dalgalanmalar bastırılır. Minimum-zaman optimizasyonunun bu gürültüyü istismar etmesini de engeller (Faz 5).
 
 **Sınırlamalar:** Ağırlık transferi, lastik yük hassasiyeti, vites geçişleri, pist eğimi ve banking yok sayılır. Hızlanmada sürtünme çemberinin tamamı kullanılabilir varsayılır (gerçekte yalnızca çekiş tekerlekleri iter).
 
@@ -164,33 +166,39 @@ Basit bir modele rağmen F1 süreleri, gerçek sıralama turlarının (yaklaşı
 
 Kötü uyum (RMS > 4 m ya da kapsama < %95) otomatik olarak uyarı verir.
 
-**Kalibrasyon** ([compare.py](racing_line/compare.py)): Araç parametreleri $(\mu, C_LA, C_DA, P)$, gerçek hız verisine en küçük karelerle uydurulur. Model hızları bizim yarış çizgimiz üzerinde hesaplanır.
+**Kalibrasyon** ([compare.py](racing_line/compare.py)): Araç parametreleri $(\mu, C_LA, C_DA, P)$, gerçek hız verisine en küçük karelerle uydurulur.
 
-Çapraz doğrulama (2025 sıralama, pole turları):
+Araç ve çizgi birbirine bağlıdır: hangi çizgi üzerinde kalibre edildiği, bulunan tutuşu doğrudan etkiler. İlk sürümde `f1_2025` minimum eğrilik çizgisi üzerinde kalibre edilmişti; minimum-zaman çizgisi o araçla gerçek pole'lardan ~3 s hızlı çıkıyordu. Artık **ortak kalibrasyon** yapılıyor (`calibrate_with_min_time`): Monza, Spa ve Suzuka için (1) mevcut araçla minimum-zaman çizgisi bulunur, (2) parametreler o çizgiler üzerinde yeniden uydurulur; bu dört kez tekrarlanır.
 
-| Kalibre edilen | Monza (1:18.792) | Spa (1:40.562) | Suzuka (1:26.983) |
-|------|------|------|------|
-| Hazır `f1` profili | +1.67 s | +6.50 s | +3.91 s |
-| Yalnız Monza | *−0.15 s* | +1.02 s | −0.64 s |
-| Yalnız Spa | −0.65 s | *+1.10 s* | −2.00 s |
-| Yalnız Suzuka | +1.93 s | +2.32 s | *−0.17 s* |
-| Üçü birlikte → `f1_2025` | +0.43 s | +0.89 s | −1.08 s |
+| Yineleme | μ | ClA | CdA | P [kW] | Monza / Spa / Suzuka | Hız RMSE |
+|------|------|------|------|------|------|------|
+| 1 | 2.08 | 3.52 | 0.89 | 457 | 78.06 / 101.99 / 85.28 s | 15.5 km/h |
+| 2 | 2.50 | 2.22 | 0.69 | 400 | 78.08 / 100.93 / 85.08 s | 14.9 km/h |
+| 3 | 2.41 | 2.33 | 0.96 | 465 | 78.60 / 100.60 / 85.24 s | 15.9 km/h |
+| 4 → `f1_2025` | **2.36** | **2.62** | **0.85** | **423** | 78.58 / 100.59 / 85.13 s | 15.7 km/h |
 
-`f1_2025` profilinin kalibrasyonda **hiç kullanılmamış** pistlerdeki tahmini:
+Tur süreleri iki yinelemeden sonra ±0.5 s içinde sabitleniyor, ancak parametreler tam yakınsamıyor: μ ile ClA birbirinin yerine geçebiliyor (ikisi de viraj hızını artırır), yani veri bu ikisini tek başına ayırt edemiyor.
 
-| Pist | Gerçek pole | Model | Fark |
-|------|------|------|------|
-| Silverstone | 1:24.892 | 1:24.463 | −0.43 s |
-| Budapest | 1:14.890 | 1:15.643 | +0.75 s |
-| Austin | 1:32.510 | 1:31.962 | −0.55 s |
+Sonuçlar (2025 sıralama, pole turları; hepsi [scripts/reproduce.py](scripts/reproduce.py) ile üretildi, tam çıktı [docs/results.md](docs/results.md)):
+
+| Pist | Rol | Gerçek pole | Min eğrilik çizgisi | Min zaman çizgisi |
+|------|------|------|------|------|
+| Monza | kalibrasyon | 1:18.792 | +2.13 s | **−0.40 s** |
+| Spa | kalibrasyon | 1:40.562 | +3.58 s | **−0.20 s** |
+| Suzuka | kalibrasyon | 1:26.983 | +1.35 s | **−2.08 s** |
+| Silverstone | test | 1:24.892 | +1.67 s | **−1.75 s** |
+| Budapest | test | 1:14.890 | +2.54 s | **−0.86 s** |
+| Austin | test | 1:32.510 | +1.25 s | **−2.69 s** |
+
+Kalibrasyonda **hiç kullanılmamış** üç pistte gerçek pole turu her zaman iki modelin arasında kalıyor: minimum eğrilik çizgisi 1.3–2.5 s yavaş, minimum-zaman çizgisi 0.9–2.7 s hızlı. Model çizgisi optimal, gerçek pilot ise sınırda biraz pay bırakıyor ve nokta kütle modelinin bilmediği kısıtlarla (ağırlık transferi, lastik sıcaklığı) sürüyor; bu yüzden min-zaman modelinin hafifçe hızlı çıkması beklenen bir durum. Suzuka ve Austin gibi çok virajlı pistlerde fark büyüyor.
 
 **Bulgular:**
 - Gerçek pilotların çizgisi, minimum eğrilik çizgisini pistin büyük kısmında birkaç metre içinde takip ediyor (yukarıdaki görselde alttaki panel). Şikanlarda dışarıdan girip apekse değme deseni neredeyse aynı.
-- Tur süresi iyi tahmin edilse de nokta nokta hız hatası (RMSE) 12–23 km/h civarında kalıyor. Zaman ve konum eşlemesi kontrol edildi ve doğru; fark modelin yapısından geliyor:
+- Tur süresi iyi tahmin edilse de nokta nokta hız hatası (RMSE) 15–23 km/h civarında kalıyor. Zaman ve konum eşlemesi kontrol edildi ve doğru; fark modelin yapısından geliyor:
   - Sıralamada DRS açık olduğu için düzlüklerde direnç daha düşük.
   - Gerçek çizgi bazı virajlarda farklı (örneğin Parabolica öncesi sola daha erken geçiş).
   - Nokta kütle modelinde ağırlık transferi yok.
-- Kalibre parametreler fiziksel değil **efektif** değerlerdir. Model eksik etkileri bu parametrelerle telafi eder; örneğin bulunan güç (~475 kW), gerçek ~750 kW'ın altında.
+- Kalibre parametreler fiziksel değil **efektif** değerlerdir. Model eksik etkileri bu parametrelerle telafi eder; örneğin bulunan güç (~420 kW), gerçek ~750 kW'ın altında.
 
 ### Faz 5: Minimum-zaman çizgisi
 
@@ -209,16 +217,14 @@ Sonuçlar (`f1_2025` aracı, 10 m düğüm, 3 başlangıç):
 
 | Pist | Min eğrilik | Min zaman | Kazanç | 3 başlangıcın yayılımı | Süre |
 |------|------|------|------|------|------|
-| Monza | 1:19.217 | 1:15.929 | 3.29 s | 0.01 s | ~20 s |
-| Suzuka | 1:25.900 | 1:22.349 | 3.55 s | 0.02 s | ~21 s |
-| Spa | 1:41.450 | 1:38.540 | 2.91 s | < 0.01 s | ~27 s |
-| Silverstone | 1:24.463 | 1:20.665 | 3.80 s | 0.01 s | ~24 s |
+| Monza | 1:20.926 | 1:18.388 | 2.54 s | 0.01 s | ~18 s |
+| Spa | 1:44.140 | 1:40.357 | 3.78 s | 0.02 s | ~23 s |
+| Suzuka | 1:28.328 | 1:24.907 | 3.42 s | 0.03 s | ~17 s |
+| Silverstone | 1:26.559 | 1:23.138 | 3.42 s | 0.02 s | ~19 s |
 
-Kazanç beklenen yerlerden geliyor: uzun düzlüklerden önceki virajlar (Monza'da Lesmo, Ascari, Parabolica). Parabolica'da çizgi viraja girmeden dışa açılıyor ve virajın büyük kısmını sabit yarıçapla dönüyor. En dar yarıçap 85 m'den 100 m'ye çıkıyor, minimum hız 222'den 262 km/h'ye. Silverstone'da Maggotts/Becketts frene basmadan geçiliyor.
+Kazanç beklenen yerlerden geliyor: uzun düzlüklerden önceki virajlar (Monza'da Lesmo, Ascari, Parabolica). Parabolica'da çizgi viraja girmeden dışa açılıyor ve virajın büyük kısmını sabit yarıçapla dönüyor. Silverstone'da Maggotts/Becketts frene basmadan geçiliyor.
 
-**Gerçek pilotla karşılaştırma:** Dört pistin üçünde minimum-zaman çizgisi gerçek pole turunun çizgisine yaklaşıyor. Ortalama yanal sapma şöyle değişiyor: Suzuka 3.22 → 2.74 m, Spa 2.22 → 1.99 m, Silverstone 2.92 → 2.49 m; Monza'da 1.55 → 1.72 m.
-
-**Dikkat: araç ve çizgi birbirine bağlı.** Minimum-zaman süreleri gerçek pole'lardan ~3 s hızlı. Bunun sebebi `f1_2025`'in minimum eğrilik çizgisi üzerinde kalibre edilmiş olması. O çizgi gerçekte sürülenden daha dar olduğu için kalibrasyon tutuşu fazla tahmin ediyor (örneğin Parabolica'da gerçek ~215 km/h, model 262 km/h). Tutarlı bir sonuç için kalibrasyon, minimum-zaman çizgisiyle birlikte yinelenmeli.
+**Gerçek pilotla karşılaştırma:** Dört pistin üçünde minimum-zaman çizgisi gerçek pole turunun çizgisine yaklaşıyor. Gerçek konumların çizgiye ortalama yanal uzaklığı şöyle değişiyor: Spa 1.67 → 1.41 m, Suzuka 2.60 → 2.11 m, Silverstone 2.13 → 1.93 m; Monza'da 1.18 → 1.34 m. Nokta nokta hız hatası da her pistte azalıyor (örneğin Spa 17.2 → 14.6 km/h, Silverstone 20.7 → 16.8 km/h): gerçek pilot, minimum eğrilik çizgisinden çok minimum-zaman çizgisine benzer sürüyor.
 
 #### Sağlamlaştırma: bulunan hatalar
 
@@ -230,7 +236,7 @@ Kazanç beklenen yerlerden geliyor: uzun düzlüklerden önceki virajlar (Monza'
 
 Düzeltmelerden sonra pürüzsüz bozulmuş başlangıçlar (1.8 m'ye kadar) Monza'da 76.26–76.31 s aralığına yakınsıyor (15 m düğümle ölçüldü).
 
-**Düğüm aralığı neden 10 m:** Daha sık düğüm, modelin bir zayıflığını istismar etmeye başlıyor. Eğrilik 3 m aralıklı üç noktadan hesaplandığı için 2 cm'lik bir kıvrım bile ~0.004 1/m'lik eğrilik gürültüsü yaratıyor. Bu, aerodinamik eşik (~0.006) mertebesinde. Kontrol için kazanç ±9 m'lik daha geniş bir eğrilik tabanıyla da ölçüldü:
+**Düğüm aralığı neden 10 m:** Eğrilik eskiden 3 m aralıklı komşu noktalardan hesaplanıyordu ve daha sık düğüm bu gürültüyü istismar etmeye başlıyordu (2 cm'lik kıvrım → ~0.004 1/m, aerodinamik eşik ~0.006). O modelle kazanç bir de ±9 m'lik geniş tabanla ölçüldü:
 
 | Düğüm aralığı | Model kazancı | ±9 m tabanla kazanç | Fark |
 |------|------|------|------|
@@ -239,7 +245,7 @@ Düzeltmelerden sonra pürüzsüz bozulmuş başlangıçlar (1.8 m'ye kadar) Mon
 | 7.5 m | 3.18 s | 3.03 s | 0.15 s |
 | 5 m | 3.09 s | 2.92 s | 0.17 s |
 
-10 m, gürültüden bağımsız (±9 m tabanlı) kazancı en yükseğe çıkarıyor. Kazancın büyük kısmı her iki ölçümde de korunuyor, yani fiziksel.
+10 m, gürültüden bağımsız (±9 m tabanlı) kazancı en yükseğe çıkarıyor. Bu ölçümden sonra hız modelinin kendisi ±9 m tabana geçirildi (Faz 3, "Eğrilik tabanı"); böylece optimizasyon artık bu gürültüyü hiç göremiyor.
 
 **Sınırlamalar:** Amaç fonksiyonu konveks değil ve her yerde türevli değil. Farklı başlangıçlar aynı sonuca yakınsasa da bu bir yerel optimumdur. Tam bir optimal kontrol çözümü (örneğin CasADi ile araç dinamiğiyle birlikte) hâlâ daha kesin olurdu.
 
@@ -260,9 +266,10 @@ racing_line/
   compare.py    # Faz 4: gerçek-model karşılaştırması ve kalibrasyon
   min_time.py   # Faz 5: minimum-zaman çizgisi
   speed_jax.py  # Faz 5: türevlenebilir tur süresi (JAX)
-app.py          # Faz 5: Streamlit web arayüzü
   plot.py       # grafikler
   __main__.py   # komut satırı arayüzü
+app.py          # Faz 5: Streamlit web arayüzü
+scripts/reproduce.py  # README'deki tüm tabloları yeniden üretir (docs/results.md)
 tests/          # pytest testleri (geometri, optimizasyon, hız profili, hizalama, kalibrasyon; ağ gerektirmez)
 ```
 
@@ -270,4 +277,10 @@ tests/          # pytest testleri (geometri, optimizasyon, hız profili, hizalam
 
 ```powershell
 python -m pytest
+```
+
+README'deki sonuçları yeniden üretmek için (internet gerekir, ~4 dk; `--offline` yalnızca Faz 2–3, `--joint` ortak kalibrasyonu da baştan çalıştırır):
+
+```powershell
+python scripts/reproduce.py
 ```

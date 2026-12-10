@@ -110,3 +110,55 @@ def calibrate(base: Vehicle, cases: list[tuple[np.ndarray, Track, RealOnTrack]])
     sol = least_squares(residuals, z0, bounds=(0, 1), diff_step=1e-3, x_scale=1.0)
     fitted = vehicle_from(sol.x).with_(name=f"{base.name} (kalibre)")
     return Calibration(vehicle=fitted, rmse_before=rmse(original), rmse_after=rmse(fitted))
+
+
+@dataclass
+class JointCalibration:
+    vehicle: Vehicle
+    lines: list           # her pist icin son minimum-zaman cizgisi (RacingLine)
+    history: list[dict]   # her turda parametreler ve pist basina tur sureleri
+
+
+def calibrate_with_min_time(base: Vehicle, tracks: list[Track], reals: list[RealOnTrack],
+                            iterations: int = 4, tol: float = 0.05, knot_spacing: float = 10.0,
+                            log=print) -> JointCalibration:
+    """Araci ve minimum-zaman cizgisini birlikte kalibre eder.
+
+    Tek basina calibrate(), araci SABIT bir cizgiye (orn. minimum egrilik)
+    uydurur. O cizgi gercekte surulenden farkliysa (orn. daha dar), parametreler
+    bunu telafi eder: tutus fazla tahmin edilir ve ayni arac minimum-zaman
+    cizgisinde gercekten saniyelerce hizli cikar. Burada iki adim yakinsayana
+    kadar sirayla yapilir:
+
+        1) mevcut aracla her pist icin minimum-zaman cizgisini bul
+        2) araci bu cizgiler uzerinde gercek hiz verisine uydur
+
+    tol: pist basina tur suresi degisimi bu kadar saniyenin altina inince dur.
+    """
+    from .min_time import minimum_time_line
+    from .optimize import minimum_curvature_line
+
+    vehicle = base
+    starts = [minimum_curvature_line(t) for t in tracks]
+    prev = None
+    history = []
+    lines = starts
+    for it in range(1, iterations + 1):
+        lines = [minimum_time_line(t, vehicle, start=s, knot_spacing=knot_spacing).line
+                 for t, s in zip(tracks, starts)]
+        cal = calibrate(vehicle, [(ln.points, t, r) for ln, t, r in zip(lines, tracks, reals)])
+        vehicle = cal.vehicle
+        times = [speed_profile(ln.points, vehicle).lap_time for ln in lines]
+        history.append({"iteration": it, "mu": vehicle.mu, "cl_a": vehicle.cl_a,
+                        "cd_a": vehicle.cd_a, "power": vehicle.power, "lap_times": times,
+                        "rmse": cal.rmse_after})
+        log(f"  tur {it}: mu={vehicle.mu:.3f} ClA={vehicle.cl_a:.2f} CdA={vehicle.cd_a:.2f} "
+            f"P={vehicle.power / 1e3:.0f} kW | " + ", ".join(f"{t:.2f}" for t in times)
+            + f" | RMSE {cal.rmse_after * 3.6:.1f} km/h")
+        if prev is not None and max(abs(a - b) for a, b in zip(times, prev)) < tol:
+            break
+        prev = times
+    # Son arac icin cizgileri bir kez daha optimize et (cizgi ve arac tutarli olsun).
+    lines = [minimum_time_line(t, vehicle, start=s, knot_spacing=knot_spacing).line
+             for t, s in zip(tracks, starts)]
+    return JointCalibration(vehicle=vehicle, lines=lines, history=history)
