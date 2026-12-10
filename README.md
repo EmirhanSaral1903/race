@@ -1,5 +1,7 @@
 # race: Yarış Çizgisi Optimizasyonu
 
+[![tests](https://github.com/EmirhanSaral1903/race/actions/workflows/tests.yml/badge.svg)](https://github.com/EmirhanSaral1903/race/actions/workflows/tests.yml)
+
 Gerçek pist verisinden, bir yarış aracının en hızlı turu atmak için izlemesi gereken çizgiyi (**racing line**), bu çizgideki hız profilini ve tur süresini hesaplayan bir Python projesi.
 
 ![Monza F1 hız profili](docs/images/Monza_f1_speed.png)
