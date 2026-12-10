@@ -36,7 +36,7 @@ Yayındaki sürüm: **[raceway.streamlit.app](https://raceway.streamlit.app/)**.
 streamlit run app.py
 ```
 
-Tarayıcıda `http://localhost:8501` açılır (**APEX** arayüzü):
+Tarayıcıda `http://localhost:8501` açılır (**APEX** arayüzü). Bütün seçimler üstteki tek satırlık çubukta: pist, sezon, takım, çizgi türü ve gerçek tur karşılaştırması. Araç parametreleri, DRS ve çözücü ayarları **Ayarlar** penceresinde. Altta solda pist haritası, sağda tur süresi kartı yer alır:
 
 - **Araç seçimi:** 2023–2025 sezonlarının bütün F1 takımları (aşağıda "Takım araçları") veya genel profiller. Bütün parametreler kaydırıcılarla değiştirilebilir (örneğin yağmur için μ'yü düşürmek).
 - **Pist seçimi:** 2025 takviminin 24 pisti (gerçek konum verisinden üretildi, aşağıda) ve TUMFTM klasikleri.
