@@ -53,8 +53,8 @@ def _params(vh: Vehicle) -> tuple[float, ...]:
             float(vh.brake_ratio), float(vh.traction))
 
 
-@partial(jax.jit, static_argnums=(2,))
-def _lap_time(points, params, k_window: int, drag_scale):
+def _speeds(points, params, k_window: int, drag_scale):
+    """(v, ds): her noktadaki hiz (n,) ve parca uzunluklari (n,)."""
     mass, mu, power, k_down, k_drag, v_max, brake_ratio, traction = params
     n = points.shape[0]
     kappa = _curvature(points, k_window)
@@ -112,8 +112,32 @@ def _lap_time(points, params, k_window: int, drag_scale):
         return v_i, v_i
 
     _, v_head = jax.lax.scan(bwd, v[n], (v[:n], k_next, d, sc_next), reverse=True)
-    v_all = jnp.concatenate([v_head, v_head[:1]])   # (n+1,), dongu kapali
-    return jnp.sum(2.0 * d / (v_all[:-1] + v_all[1:]))
+    # Orijinal siraya geri don (i0 kadar geri kaydir).
+    return jnp.roll(v_head, i0), ds
+
+
+@partial(jax.jit, static_argnums=(2,))
+def _lap_time(points, params, k_window: int, drag_scale):
+    v, ds = _speeds(points, params, k_window, drag_scale)
+    return jnp.sum(2.0 * ds / (v + jnp.roll(v, -1)))
+
+
+def make_speed_fn(points: np.ndarray, drs: np.ndarray | None = None,
+                  curvature_baseline: float = CURVATURE_BASELINE):
+    """Sabit bir cizgi icin (Vehicle -> parametre demeti) -> hiz (n,) fonksiyonu.
+
+    Kalibrasyonda kullanilir: parametrelere gore Jacobian jax.jacfwd ile alinir.
+    Donen fonksiyon f(params, drs_factor) seklindedir; params = _params(vehicle).
+    """
+    k_window = curvature_window(points, curvature_baseline)
+    p = jnp.asarray(points)
+    mask = jnp.zeros(len(points), dtype=bool) if drs is None else jnp.asarray(drs)
+
+    def f(params, drs_factor):
+        scale = jnp.where(mask, drs_factor, 1.0)
+        return _speeds(p, params, k_window, scale)[0]
+
+    return f
 
 
 def make_lap_time(center: np.ndarray, normals: np.ndarray, vehicle: Vehicle,

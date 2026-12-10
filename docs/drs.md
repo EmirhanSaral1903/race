@@ -4,11 +4,11 @@
 
 | Pist | DRS acik mesafe | CdA kapali | DRS carpani | Hiz RMSE (tur) | Hiz RMSE (DRS bolgesi) | DRS tur kazanci |
 |------|------|------|------|------|------|------|
-| Monza | 27% | 0.82 | 0.81 | 18.1 -> 14.4 km/h | 21.4 -> 4.4 km/h | 0.47 s |
-| Spa | 16% | 1.01 | 0.77 | 14.3 -> 13.8 km/h | 12.2 -> 9.1 km/h | 0.42 s |
-| Suzuka | 12% | 1.18 | 0.63 | 15.5 -> 13.3 km/h | 9.7 -> 3.7 km/h | 0.61 s |
-| Silverstone | 22% | 1.00 | 0.76 | 16.4 -> 15.8 km/h | 10.4 -> 5.1 km/h | 0.52 s |
-| Budapest | 23% | 1.39 | 0.52 | 16.7 -> 15.3 km/h | 9.6 -> 5.2 km/h | 0.93 s |
-| Austin | 24% | 1.23 | 0.59 | 19.3 -> 18.4 km/h | 10.1 -> 6.0 km/h | 1.08 s |
+| Monza | 27% | 1.31 | 0.84 | 17.6 -> 12.9 km/h | 23.5 -> 2.3 km/h | 0.56 s |
+| Spa | 16% | 1.49 | 0.80 | 10.0 -> 8.9 km/h | 12.5 -> 2.2 km/h | 0.47 s |
+| Suzuka | 12% | 1.72 | 0.75 | 11.3 -> 9.2 km/h | 8.4 -> 1.3 km/h | 0.52 s |
+| Silverstone | 22% | 1.50 | 0.86 | 10.9 -> 10.2 km/h | 9.2 -> 2.8 km/h | 0.40 s |
+| Budapest | 23% | 1.73 | 0.74 | 11.0 -> 10.3 km/h | 7.5 -> 4.0 km/h | 0.54 s |
+| Austin | 24% | 1.83 | 0.71 | 11.8 -> 10.4 km/h | 7.0 -> 2.0 km/h | 0.98 s |
 
-Ortalama DRS carpani: 0.68 (direnc azalmasi ~%32)
+Ortalama DRS carpani: 0.78 (direnc azalmasi ~%22)

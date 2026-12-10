@@ -16,6 +16,8 @@ def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Pist verisinden yaris cizgisi, hiz profili ve tur suresi hesaplar.")
     p.add_argument("--track", default="Monza", choices=AVAILABLE_TRACKS)
     p.add_argument("--vehicle", default="f1", choices=sorted(VEHICLES), help="Hazir arac profili")
+    p.add_argument("--team", help="F1 takimi (orn. McLaren, Ferrari); --season ile. --vehicle yerine kullanilir")
+    p.add_argument("--season", type=int, default=2025, help="Takim araci sezonu (--team ile)")
     p.add_argument("--mu", type=float, help="Lastik surtunme katsayisini degistir (orn. yagmur icin dusur)")
     p.add_argument("--power", type=float, help="Motor gucu [kW]")
     p.add_argument("--mass", type=float, help="Arac kutlesi [kg]")
@@ -36,7 +38,12 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--out", type=Path, default=Path("outputs"))
     args = p.parse_args(argv)
 
-    vehicle = VEHICLES[args.vehicle]
+    if args.team:
+        from .teams import team_vehicle
+        vehicle = team_vehicle(args.season, args.team)
+        args.vehicle = f"{args.team.replace(' ', '')}{args.season}"
+    else:
+        vehicle = VEHICLES[args.vehicle]
     overrides = {k: v for k, v in {"mu": args.mu, "mass": args.mass,
                                     "power": args.power * 1e3 if args.power else None}.items()
                  if v is not None}
@@ -73,7 +80,8 @@ def main(argv: list[str] | None = None) -> None:
         line = min_time(track, line, vehicle, args)
 
     if args.compare:
-        compare_with_real(track, line, vehicle, args.year, args.out, drs)
+        year = args.season if args.team else args.year
+        compare_with_real(track, line, vehicle, year, args.out, drs, team=args.team)
 
 
 def min_time(track, mc_line, vehicle, args):
@@ -96,12 +104,12 @@ def min_time(track, mc_line, vehicle, args):
     return res.line
 
 
-def compare_with_real(track, line, vehicle, year: int, out: Path, drs=None) -> None:
+def compare_with_real(track, line, vehicle, year: int, out: Path, drs=None, team: str | None = None) -> None:
     from .compare import PARAMS, PARAMS_DRS, calibrate, map_real_lap
     from .delta import corner_table, time_delta
     from .telemetry import fetch_fastest_lap
 
-    lap = fetch_fastest_lap(track.name, year)
+    lap = fetch_fastest_lap(track.name, year, team=team)
     real = map_real_lap(lap, track)
     al = real.alignment
     print(f"\nGercek tur: {lap.year} {lap.driver} ({lap.team}) {format_lap_time(lap.lap_time)}")
