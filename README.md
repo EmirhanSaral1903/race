@@ -1,6 +1,9 @@
 # race: Yarış Çizgisi Optimizasyonu
 
 [![tests](https://github.com/EmirhanSaral1903/race/actions/workflows/tests.yml/badge.svg)](https://github.com/EmirhanSaral1903/race/actions/workflows/tests.yml)
+[![Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://raceway.streamlit.app/)
+
+**Canlı demo:** [raceway.streamlit.app](https://raceway.streamlit.app/), kurulum gerektirmeden tarayıcıda.
 
 Gerçek pist verisinden, bir yarış aracının en hızlı turu atmak için izlemesi gereken çizgiyi (**racing line**), bu çizgideki hız profilini ve tur süresini hesaplayan bir Python projesi.
 
@@ -26,6 +29,8 @@ pip install -r requirements.txt
 ```
 
 ## Web arayüzü
+
+Yayındaki sürüm: **[raceway.streamlit.app](https://raceway.streamlit.app/)**. Yerelde çalıştırmak için:
 
 ```powershell
 streamlit run app.py
