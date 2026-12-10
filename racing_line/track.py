@@ -99,8 +99,20 @@ def load_track_csv(path: str | Path, name: str | None = None) -> Track:
     )
 
 
+def all_tracks() -> list[str]:
+    """Once 2025 F1 takvimi (OpenF1'den uretilmis), sonra TUMFTM klasikleri."""
+    from .f1_tracks import F1_TRACKS
+    return F1_TRACKS + AVAILABLE_TRACKS
+
+
 def load_track(name: str, step: float | None = 3.0, smoothing: float = 1.0) -> Track:
-    """Pisti indirir, yukler ve (istenirse) esit aralikla yeniden ornekler."""
+    """Pisti indirir, yukler ve (istenirse) esit aralikla yeniden ornekler.
+
+    "<Pist> 2025" adlari 2025 takviminden uretilmis pistlerdir (f1_tracks.py).
+    """
+    from .f1_tracks import is_f1_track, load_f1_track
+    if is_f1_track(name):
+        return load_f1_track(name, step=step, smoothing=smoothing)
     track = load_track_csv(download_track(name), name=name)
     if step is not None:
         track = resample(track, step=step, smoothing=smoothing)
@@ -137,7 +149,11 @@ def resample(track: Track, step: float = 3.0, smoothing: float = 1.0) -> Track:
 def drs_mask(track: Track) -> np.ndarray | None:
     """(N,) bool: 2025 DRS bolgeleri (racing_line/drs_data.py); veri yoksa None."""
     from .drs_data import DRS_ZONES
+    from .f1_tracks import f1_drs_mask, is_f1_track
     from .geometry import cumulative_distance
+
+    if is_f1_track(track.name):
+        return f1_drs_mask(track)
 
     zones = DRS_ZONES.get(track.name)
     if not zones:

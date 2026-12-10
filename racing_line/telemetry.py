@@ -39,6 +39,8 @@ API = "https://api.openf1.org/v1/"
 CACHE_DIR = Path(__file__).resolve().parent.parent / "data" / "openf1"
 
 # TUMFTM pist adi -> OpenF1 circuit_short_name
+from .f1_tracks import F1_CIRCUITS_2025, SUFFIX as F1_SUFFIX  # noqa: E402
+
 OPENF1_CIRCUITS = {
     "Austin": "Austin", "Budapest": "Hungaroring", "Catalunya": "Catalunya",
     "Melbourne": "Melbourne", "MexicoCity": "Mexico City", "Montreal": "Montreal",
@@ -47,6 +49,7 @@ OPENF1_CIRCUITS = {
     "Spielberg": "Spielberg", "Suzuka": "Suzuka", "YasMarina": "Yas Marina Circuit",
     "Zandvoort": "Zandvoort",
 }
+OPENF1_CIRCUITS.update({k + F1_SUFFIX: v for k, v in F1_CIRCUITS_2025.items()})
 
 
 # --------------------------------------------------------------------------- #

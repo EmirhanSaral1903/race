@@ -15,7 +15,8 @@ from racing_line.optimize import minimum_curvature_line
 from racing_line.speed import format_lap_time, speed_profile
 from racing_line.teams import team_cars, team_vehicle
 from racing_line.telemetry import OPENF1_CIRCUITS
-from racing_line.track import AVAILABLE_TRACKS, drs_mask, load_track
+from racing_line.f1_tracks import is_f1_track
+from racing_line.track import all_tracks, drs_mask, load_track
 from racing_line.vehicle import VEHICLES, Vehicle
 
 st.set_page_config(page_title="APEX · Yarış Çizgisi Laboratuvarı", page_icon="🏁", layout="wide")
@@ -149,8 +150,11 @@ sb.markdown('<div class="brand">APE<span>X</span></div><div class="tag">Yarış 
             unsafe_allow_html=True)
 
 sb.markdown('<div class="side-label">Pist</div>', unsafe_allow_html=True)
-track_name = sb.selectbox("Pist", AVAILABLE_TRACKS, index=AVAILABLE_TRACKS.index("Monza"),
-                          label_visibility="collapsed")
+TRACKS = all_tracks()
+track_name = sb.selectbox(
+    "Pist", TRACKS, index=TRACKS.index("Monza 2025"), label_visibility="collapsed",
+    format_func=lambda n: f"🏁 {n[:-5]} · 2025 takvimi" if is_f1_track(n) else f"{n} · klasik (TUMFTM ~2019)")
+base_track = track_name[:-5] if is_f1_track(track_name) else track_name
 
 sb.markdown('<div class="side-label">Araç</div>', unsafe_allow_html=True)
 car_mode = sb.segmented_control("Araç türü", ["F1 takımları", "Genel"], default="F1 takımları",
@@ -382,7 +386,7 @@ def teams_section() -> None:
     for r in recs:
         vh = team_vehicle(season, r["team"])
         t = speed_profile(line.points, vh, drs=mask).lap_time
-        rows.append((r, t, r["laps"].get(track_name, {}).get("real")))
+        rows.append((r, t, r["laps"].get(base_track, {}).get("real")))
     rows.sort(key=lambda x: x[1])
     best = rows[0][1]
     names = [r["team"] for r, _, _ in rows][::-1]
@@ -480,6 +484,6 @@ motor gücü, DRS bölgelerinde direnç azalması. Hız profili ileri-geri geçi
 **Takım araçları:** Her takımın her sezondaki aracı, o sezonun kuru sıralama seanslarında takımın en hızlı
 turlarının hız verisine (OpenF1) kalibre edildi. Değerler efektiftir.
 
-**Veri:** Pistler TUMFTM racetrack-database (LGPL-3.0), gerçek turlar OpenF1.
+**Veri:** 2025 takvimi pistleri, sıralama seansındaki bütün pilotların konumlarından üretildi (OpenF1; orta çizgi ters minimum-eğrilikle, genişlik TUMFTM ya da nominal). Klasik pistler TUMFTM racetrack-database (LGPL-3.0, ~2019). Gerçek turlar OpenF1.
 Ayrıntılar: [GitHub](https://github.com/EmirhanSaral1903/race).
 """)

@@ -34,6 +34,7 @@ streamlit run app.py
 Tarayıcıda `http://localhost:8501` açılır (**APEX** arayüzü):
 
 - **Araç seçimi:** 2023–2025 sezonlarının bütün F1 takımları (aşağıda "Takım araçları") veya genel profiller. Bütün parametreler kaydırıcılarla değiştirilebilir (örneğin yağmur için μ'yü düşürmek).
+- **Pist seçimi:** 2025 takviminin 24 pisti (gerçek konum verisinden üretildi, aşağıda) ve TUMFTM klasikleri.
 - **Pist:** DRS bölgeleri işaretli, hıza göre renklenmiş yarış çizgisi; yakınlaştırılabilir.
 - **Telemetri:** hız profili ve pist içindeki konum, gerçek turla üst üste.
 - **Takımlar:** seçili sezonun bütün araçları aynı pistte; modelin ve gerçek sıralamanın en hızlıya farkı.
@@ -44,7 +45,7 @@ Hesaplar önbelleğe alınır, yani aynı ayarlar ikinci kez hesaplanmaz.
 ## Komut satırı
 
 ```powershell
-python -m racing_line --track Monza --vehicle f1
+python -m racing_line --track "Monaco 2025" --vehicle f1_2025
 
 # Minimum-zaman çizgisi (~10-30 s)
 python -m racing_line --track Silverstone --vehicle f1_2025 --line time
@@ -60,7 +61,7 @@ Pist verisi ilk çalıştırmada `data/tracks/` klasörüne indirilir. Grafikler
 
 | Parametre | Varsayılan | Açıklama |
 |-----------|-----------|----------|
-| `--track` | `Monza` | Pist adı (aşağıdaki listeden) |
+| `--track` | `Monza 2025` | Pist adı (aşağıdaki listeden) |
 | `--vehicle` | `f1` | Araç profili: `f1`, `f1_2025` (gerçek veriye kalibre), `gt3`, `road` |
 | `--team`, `--season` | — | Takım aracı (örn. `--team McLaren --season 2025`); `--vehicle` yerine |
 | `--mu` | profilden | Lastik sürtünme katsayısı (örn. yağmur için düşürün) |
@@ -77,7 +78,9 @@ Pist verisi ilk çalıştırmada `data/tracks/` klasörüne indirilir. Grafikler
 | `--no-drs` | kapalı | DRS bölgelerini yok say (varsayılan: 2025 DRS bölgeleri, veri olan 10 pistte) |
 | `--out` | `outputs` | Çıktı klasörü |
 
-**Pistler:** Austin, BrandsHatch, Budapest, Catalunya, Hockenheim, IMS, Melbourne, MexicoCity, Montreal, Monza, MoscowRaceway, Norisring, Nuerburgring, Oschersleben, Sakhir, SaoPaulo, Sepang, Shanghai, Silverstone, Sochi, Spa, Spielberg, Suzuka, YasMarina, Zandvoort
+**2025 takvimi** (adın sonunda ` 2025`): Melbourne, Shanghai, Suzuka, Sakhir, Jeddah, Miami, Imola, Monaco, Catalunya, Montreal, Spielberg, Silverstone, Spa, Budapest, Zandvoort, Monza, Baku, Singapore, Austin, MexicoCity, SaoPaulo, LasVegas, Lusail, YasMarina
+
+**TUMFTM klasikleri (~2019):** Austin, BrandsHatch, Budapest, Catalunya, Hockenheim, IMS, Melbourne, MexicoCity, Montreal, Monza, MoscowRaceway, Norisring, Nuerburgring, Oschersleben, Sakhir, SaoPaulo, Sepang, Shanghai, Silverstone, Sochi, Spa, Spielberg, Suzuka, YasMarina, Zandvoort
 
 Kod içinden kullanım:
 
@@ -340,6 +343,51 @@ Takımlar aracın gerçek özelliklerini yayınlamaz. Bu yüzden her takımın h
 - **Doğrulama:** Ortak pistlerdeki ortalama tur süresine göre gerçek ve model sıralaması arasındaki Spearman korelasyonu **2023: 0.96, 2024: 0.95, 2025: 0.85**. 2023'te Red Bull, 2025'te McLaren en hızlı çıkıyor.
 - **Sınırlama:** Pist başına mutlak hata takımdan bağımsız ve sistematik: örneğin Sakhir'de model bütün takımlar için 2–4.5 s hızlı, Zandvoort'ta ~2 s yavaş. Aynı pistte takımlar arasındaki hata yayılımı ise yalnızca 0.2–0.5 s. Yani takımlar arası **karşılaştırma** güvenilir, bazı pistlerde mutlak süre değil. Parametreler efektiftir: bir takımın yüksek gücü, pilotlarının ve kurulumunun etkisini de içerir.
 
+### 2025 takvimi pistleri
+
+TUMFTM verisi ~2019 tarihli: Jeddah, Miami, Las Vegas, Bakü, Singapur, Imola, Katar ve Monako yok, Melbourne, Barcelona ve Yas Marina'nın düzeni de değişmiş. Bu yüzden 2025 takviminin 24 pisti, sıralama seansındaki **bütün pilotların** hızlı turlarının konumlarından üretilir ([f1_tracks.py](racing_line/f1_tracks.py), [scripts/make_f1_tracks.py](scripts/make_f1_tracks.py)):
+
+1. **Veri temizliği.** OpenF1 konumlarında üç tür hata var: (a) aynı konumun ardışık tekrarları (bir turda bütün noktalar aynı bile olabiliyor), (b) tek noktalık ~7 m'lik sıçramalar, (c) veri boşlukları. Örneğin Miami'de köprü altında konum önce donuyor, sonra 0.4 s'de 140 m "ışınlanıyor". Tekrarlar ayıklanır. Komşularını birleştiren doğruya dik uzaklığı 4 m'yi aşan noktalar atılır. 0.8 s'den uzun boşlukların ya da çevresindeki tipik aralığın 2.5 katından uzun adımların iki ucundaki noktalar da atılır. Zaman damgaları titrek olduğu için ölçütler hıza değil mesafeye dayanır.
+2. **Ortalama yarış çizgisi.** Referans, verisinde büyük boşluk olmayan en hızlı turdur. En iyi turun %107'si içindeki bütün turlar (pist başına ~60–100 tur, 20 pilot) bu referansa izdüşürülür. Her 8 m'lik pencerede yanal kaymanın medyanı alınır (iki geçiş: ikinci geçişte referans, ilk geçişin ortalama çizgisidir).
+3. **Hıza bağlı yumuşatma.** Konumlar 3.7 Hz'de örneklenir: 300 km/s'de iki örnek arası ~22 m. Bu seyreklik hızlı bölümlerde sahte kırılmalar üretiyordu (Melbourne'da 241 km/s'de R≈39 m, yani 11.6 g yanal ivme). Bu yüzden çizgi, genişliği hızla artan bir Gauss filtresiyle yumuşatılır: σ = max(5 m, 0.4 s · v). v burada ±50 m içindeki en düşük hızdır; böylece fren bölgesinin yüksek hızı virajı bozmaz.
+4. **Pist genişliği.** Pilotların konumu pistin kenarlarını vermez: hepsi neredeyse aynı çizgiyi izler (kullanılan genişlik araçla birlikte yalnızca ~2–3 m). Bu yüzden genişlik dışarıdan alınır: TUMFTM'de bulunan pistlerde TUMFTM medyanı (9–14 m), diğerlerinde nominal değer (sokak pistlerinde daha dar, örneğin Monako 8.5 m). Genişlik pist boyunca sabittir.
+5. **Orta çizgi: ters minimum-eğrilik.** Ortalama çizgi pistin ortası değildir: yarış çizgisi virajın içine, giriş ve çıkışta dışa yaklaşır. Bu yüzden orta çizgi, minimum-eğrilik çizgisi gerçek ortalama çizgiye oturana kadar kaydırılır (orta çizgi = gözlenen çizgi + yanal kayma d; `d ← d + 0.8·(gözlenen − mincurv)`, 15 adım; d hıza bağlı yumuşatılır, yoksa çizginin kenara değmediği serbest bölgelerde orta çizgi salınıyor). Sonuçta pistin minimum-eğrilik çizgisi, pilotların çizgisinden yalnızca ~0.2–0.3 m RMS sapar.
+6. **DRS:** en hızlı 5 turun araç verisinden (en az 3 turda açık).
+7. **Islak seans:** sıralama yağmurluysa (OpenF1 hava verisi) sırasıyla 3., 2. ve 1. antrenman denenir.
+
+Koordinatlar OpenF1 ile aynı eksen takımında olduğu için gerçek turlar doğrudan üstüne oturur. Yumuşatma dengesi önemli: fazlası sikaneleri düzleştirir (ilk denemede Monza'nın minimum-eğrilik turu 74 s çıktı), azı hızlı virajlarda imkânsız kırılmalar bırakır (Melbourne ve Suzuka 4–5 s yavaş çıktı). Sınırlama: genişlik sabit ve kısmen nominal, kaçış alanları ve kerbler yok.
+
+Sonuçlar ([docs/f1_tracks.md](docs/f1_tracks.md)). Model sütunu `f1_2025` ile minimum-eğrilik çizgisidir, DRS yoktur. Minimum-zaman çizgisi daha hızlıdır.
+
+| Pist | Seans | Tur | Uzunluk [m] | Genislik [m] | Cizgi RMS [m] | DRS [%] | En iyi gercek | Model (min. egrilik) |
+|---|---|---|---|---|---|---|---|---|
+| Melbourne | Qualifying | 90 | 5233 | 12.2 (TUMFTM) | 0.63 | 43 | 1:15.096 | 1:14.291 |
+| Shanghai | Qualifying | 98 | 5243 | 12.7 (TUMFTM) | 0.38 | 26 | 1:30.641 | 1:28.737 |
+| Suzuka | Qualifying | 94 | 5710 | 9.2 (TUMFTM) | 0.41 | 13 | 1:26.983 | 1:27.023 |
+| Sakhir | Qualifying | 82 | 5336 | 12.9 (TUMFTM) | 0.39 | 31 | 1:29.841 | 1:25.290 |
+| Jeddah | Qualifying | 87 | 6091 | 11.0 (nominal) | 0.65 | 32 | 1:27.294 | 1:28.049 |
+| Miami | Qualifying | 93 | 5344 | 12.0 (nominal) | 0.53 | 34 | 1:26.204 | 1:23.722 |
+| Imola | Qualifying | 84 | 4852 | 10.0 (nominal) | 0.54 | 18 | 1:14.670 | 1:12.080 |
+| Monaco | Qualifying | 135 | 3219 | 8.5 (nominal) | 0.59 | 11 | 1:09.954 | 1:03.981 |
+| Catalunya | Qualifying | 78 | 4584 | 10.9 (TUMFTM) | 0.49 | 26 | 1:11.546 | 1:11.880 |
+| Montreal | Qualifying | 114 | 4284 | 9.0 (TUMFTM) | 0.36 | 39 | 1:10.899 | 1:08.158 |
+| Spielberg | Qualifying | 98 | 4277 | 10.8 (TUMFTM) | 0.43 | 44 | 1:03.971 | 1:04.219 |
+| Silverstone | Qualifying | 91 | 5825 | 13.8 (TUMFTM) | 0.59 | 23 | 1:24.892 | 1:24.290 |
+| Spa | Qualifying | 85 | 6907 | 9.2 (TUMFTM) | 0.46 | 16 | 1:40.562 | 1:39.946 |
+| Budapest | Qualifying | 88 | 4306 | 10.0 (TUMFTM) | 0.38 | 22 | 1:14.890 | 1:13.584 |
+| Zandvoort | Qualifying | 94 | 4165 | 9.5 (TUMFTM) | 0.44 | 30 | 1:08.662 | 1:11.326 |
+| Monza | Qualifying | 100 | 5745 | 9.0 (TUMFTM) | 0.35 | 27 | 1:18.792 | 1:17.207 |
+| Baku | Practice 3 | 112 | 5948 | 10.0 (nominal) | 0.48 | 24 | 1:41.223 | 1:37.084 |
+| Singapore | Qualifying | 89 | 4846 | 10.0 (nominal) | 0.46 | 38 | 1:29.158 | 1:23.788 |
+| Austin | Qualifying | 78 | 5416 | 13.0 (TUMFTM) | 0.55 | 24 | 1:32.510 | 1:29.370 |
+| MexicoCity | Qualifying | 99 | 4242 | 11.6 (TUMFTM) | 0.44 | 41 | 1:15.586 | 1:10.507 |
+| SaoPaulo | Qualifying | 96 | 4196 | 11.7 (TUMFTM) | 0.45 | 29 | 1:09.511 | 1:07.530 |
+| LasVegas | Qualifying (islak) | 112 | 6167 | 12.0 (nominal) | 0.41 | 0 | 1:47.934 | 1:29.702 |
+| Lusail | Qualifying | 116 | 5357 | 12.0 (nominal) | 0.72 | 13 | 1:19.387 | 1:21.880 |
+| YasMarina | Qualifying | 92 | 5213 | 12.8 (TUMFTM) | 0.58 | 28 | 1:22.207 | 1:22.458 |
+
+Kuru seanslarda model − gerçek farkının medyanı **-1.6 s**. 14/23 pistte fark 2.5 s'den küçük. En büyük sapmalar açıklanabilir. **Mexico City** (−5 s): 2240 m rakımda hava %22 daha ince, model bunu bilmiyor (daha az bastırma, direnç ve motor gücü olmalı). **Monako ve Singapur** (−6 / −5 s): sokak pistlerinde tümsekler, duvarlar ve nominal genişlik modele girmiyor. **Sakhir** (−4.5 s): TUMFTM pistinde de görülen sistematik sapma. **Bakü** (−4 s): sıralama ıslak olduğu için gerçek süre 3. antrenmandan. **Las Vegas:** 2025'te bütün seanslar ıslaktı. Geometri ıslak sıralama turlarından çıkarıldı, DRS bölgesi yok, gerçek süre de ıslak tur.
+
 ### Performans notu
 
 Minimum eğrilik çözümünde OSQP toleransı 1e-9'dan 1e-7'ye gevşetildi. Sonuç birebir aynı (polishing adımı kesinliği sağlıyor), süre ise Monza'da 17.6 s'den 2.8 s'ye indi.
@@ -358,6 +406,8 @@ racing_line/
   min_time.py   # Faz 5: minimum-zaman çizgisi
   speed_jax.py  # Faz 5: türevlenebilir tur süresi (JAX)
   delta.py      # model - gerçek zaman farkı ve viraj bölümleri
+  f1_tracks.py  # 2025 takvimi pistlerini OpenF1 konumlarından üretir ve yükler
+  f1_track_data/  # 24 üretilmiş pist (scripts/make_f1_tracks.py)
   drs_data.py   # 2025 DRS bölgeleri (scripts/make_drs_zones.py üretir)
   teams.py      # takım-sezon araç kalibrasyonu (JAX)
   team_data.py  # 30 takım-sezon profili (scripts/calibrate_teams.py üretir)
@@ -368,6 +418,7 @@ scripts/reproduce.py  # README'deki tüm tabloları yeniden üretir (docs/result
 scripts/drs.py        # DRS etkisi analizi (docs/drs.md)
 scripts/make_drs_zones.py  # DRS bölgelerini OpenF1'den çıkarır
 scripts/calibrate_teams.py # takım araçlarını kalibre eder
+scripts/make_f1_tracks.py  # 2025 takvimi pistlerini üretir (docs/f1_tracks.md)
 tests/          # pytest testleri (geometri, optimizasyon, hız profili, hizalama, kalibrasyon, DRS, zaman farkı; ağ gerektirmez)
 ```
 

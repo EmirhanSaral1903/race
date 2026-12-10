@@ -8,13 +8,14 @@ from pathlib import Path
 from .optimize import minimum_curvature_line
 from .plot import plot_comparison, plot_delta, plot_racing_line, plot_speed, plot_track, summary
 from .speed import format_lap_time, speed_profile
-from .track import AVAILABLE_TRACKS, drs_mask, load_track
+from .track import all_tracks, drs_mask, load_track
 from .vehicle import VEHICLES
 
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Pist verisinden yaris cizgisi, hiz profili ve tur suresi hesaplar.")
-    p.add_argument("--track", default="Monza", choices=AVAILABLE_TRACKS)
+    p.add_argument("--track", default="Monza 2025", choices=all_tracks(),
+                   help='2025 takvimi: "Monza 2025" gibi; TUMFTM klasikleri: "Monza"')
     p.add_argument("--vehicle", default="f1", choices=sorted(VEHICLES), help="Hazir arac profili")
     p.add_argument("--team", help="F1 takimi (orn. McLaren, Ferrari); --season ile. --vehicle yerine kullanilir")
     p.add_argument("--season", type=int, default=2025, help="Takim araci sezonu (--team ile)")
