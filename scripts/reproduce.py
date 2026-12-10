@@ -89,7 +89,9 @@ def phase2_3(lines: dict) -> None:
 
 def phase4_5(lines: dict, joint: bool) -> None:
     from racing_line.compare import calibrate_with_min_time, map_real_lap, speed_rmse
+    from racing_line.delta import time_delta
     from racing_line.min_time import minimum_time_line
+    from racing_line.track import drs_mask
     from racing_line.telemetry import align_to_track, fetch_fastest_lap
 
     def get(name):
@@ -114,20 +116,23 @@ def phase4_5(lines: dict, joint: bool) -> None:
     if joint:
         emit("## Ortak kalibrasyon (minimum zaman cizgisi + parametreler)")
         jc = calibrate_with_min_time(VEHICLES["f1_2025"], [get(n)[0] for n in CALIB_TRACKS],
-                                     [reals[n] for n in CALIB_TRACKS], log=emit)
+                                     [reals[n] for n in CALIB_TRACKS], log=emit, drs=True,
+                                     iterations=8, tol=0.03)
         v = jc.vehicle
-        emit(f"Sonuc: mu={v.mu:.4f} cl_a={v.cl_a:.4f} cd_a={v.cd_a:.4f} power={v.power:.0f} W")
+        emit(f"Sonuc: mu={v.mu:.4f} cl_a={v.cl_a:.4f} cd_a={v.cd_a:.4f} power={v.power:.0f} W "
+             f"drs_factor={v.drs_factor:.4f}")
         emit()
         vh = v
 
     emit(f"## Faz 4-5: `{vh.name}` ile tur sureleri (mu={vh.mu:.3f}, ClA={vh.cl_a:.2f}, "
-         f"CdA={vh.cd_a:.2f}, P={vh.power / 1e3:.0f} kW)")
-    rows, mt_rows = [], []
+         f"CdA={vh.cd_a:.2f}, P={vh.power / 1e3:.0f} kW, DRS x{vh.drs_factor:.2f})")
+    rows, mt_rows, delta_rows = [], [], []
     for name in CALIB_TRACKS + HELD_OUT + [n for n in MIN_TIME_TRACKS if n not in CALIB_TRACKS + HELD_OUT]:
         tr, mc = get(name)
+        drs = drs_mask(tr)
         n_starts = 3 if name in MIN_TIME_TRACKS else 1
         t0 = time.perf_counter()
-        res = minimum_time_line(tr, vh, start=mc, n_starts=n_starts)
+        res = minimum_time_line(tr, vh, start=mc, n_starts=n_starts, drs=drs)
         sec = time.perf_counter() - t0
         real = reals[name]
         tr_real = real.lap.lap_time
@@ -135,7 +140,16 @@ def phase4_5(lines: dict, joint: bool) -> None:
         rows.append([name, kind, format_lap_time(tr_real),
                      f"{format_lap_time(res.start_lap_time)} ({signed(res.start_lap_time - tr_real)})",
                      f"{format_lap_time(res.lap_time)} ({signed(res.lap_time - tr_real)})",
-                     f"{speed_rmse(mc.points, tr, real, vh) * 3.6:.1f} / {speed_rmse(res.line.points, tr, real, vh) * 3.6:.1f}"])
+                     f"{speed_rmse(mc.points, tr, real, vh, drs) * 3.6:.1f} / "
+                     f"{speed_rmse(res.line.points, tr, real, vh, drs) * 3.6:.1f}"])
+        d = time_delta(tr, speed_profile(res.line.points, vh, drs=drs), real)
+        best = max(d.corners, key=lambda c: c.gain)
+        worst = min(d.corners, key=lambda c: c.gain)
+        delta_rows.append([name, str(len(d.corners)),
+                           f"V{best.number} @ {best.apex:.0f} m: {best.gain:+.2f} s "
+                           f"({best.v_min_model * 3.6:.0f} / {best.v_min_real * 3.6:.0f} km/h)",
+                           f"V{worst.number} @ {worst.apex:.0f} m: {worst.gain:+.2f} s "
+                           f"({worst.v_min_model * 3.6:.0f} / {worst.v_min_real * 3.6:.0f} km/h)"])
         if name in MIN_TIME_TRACKS:
             spread = max(res.start_times) - min(res.start_times)
             mt_rows.append([name, format_lap_time(res.start_lap_time), format_lap_time(res.lap_time),
@@ -146,6 +160,11 @@ def phase4_5(lines: dict, joint: bool) -> None:
 
     emit("## Faz 5: Minimum zaman (10 m dugum, 3 baslangic)")
     table(["Pist", "Min egrilik", "Min zaman", "Kazanc", "Yayilim", "Gercek cizgiye sapma", "Sure"], mt_rows)
+
+    emit("## Zaman farki: modelin en cok kazandigi / kaybettigi viraj bolumu (min-zaman cizgisi)")
+    emit("Parantez icinde viraj minimum hizi: model / gercek.")
+    emit()
+    table(["Pist", "Viraj bolumu", "En cok kazandigi", "En cok kaybettigi"], delta_rows)
 
 
 def main() -> None:

@@ -13,7 +13,7 @@ from racing_line.geometry import cumulative_distance
 from racing_line.optimize import minimum_curvature_line
 from racing_line.speed import format_lap_time, speed_profile
 from racing_line.telemetry import OPENF1_CIRCUITS
-from racing_line.track import AVAILABLE_TRACKS, load_track
+from racing_line.track import AVAILABLE_TRACKS, drs_mask, load_track
 from racing_line.vehicle import VEHICLES, Vehicle
 
 st.set_page_config(page_title="Yarış Çizgisi Optimizasyonu", page_icon="🏁", layout="wide")
@@ -35,12 +35,14 @@ def get_min_curvature(name: str, width: float, margin: float):
 
 @st.cache_data(show_spinner=False)
 def get_min_time(name: str, width: float, margin: float, vehicle: Vehicle, knot_spacing: float,
-                 _progress=None):
+                 use_drs: bool, _progress=None):
     from racing_line.min_time import minimum_time_line
 
-    return minimum_time_line(get_track(name), vehicle, start=get_min_curvature(name, width, margin),
+    track = get_track(name)
+    return minimum_time_line(track, vehicle, start=get_min_curvature(name, width, margin),
                              vehicle_width=width, safety_margin=margin,
-                             knot_spacing=knot_spacing, callback=_progress)
+                             knot_spacing=knot_spacing, callback=_progress,
+                             drs=drs_mask(track) if use_drs else None)
 
 
 @st.cache_data(show_spinner="Gerçek tur indiriliyor ve hizalanıyor...")
@@ -71,7 +73,16 @@ with st.sidebar.expander("Araç parametreleri", expanded=True):
     cl_a = st.slider("Bastırma ClA [m²]", 0.0, 8.0, float(preset.cl_a), 0.05, key=f"cl_{preset_key}")
     cd_a = st.slider("Sürükleme CdA [m²]", 0.2, 2.5, float(preset.cd_a), 0.01, key=f"cd_{preset_key}")
     mass = st.slider("Kütle [kg]", 500, 2500, int(preset.mass), 10, key=f"m_{preset_key}")
-vehicle = preset.with_(mu=mu, power=power * 1e3, cl_a=cl_a, cd_a=cd_a, mass=float(mass))
+    drs_factor = st.slider("DRS açıkken direnç çarpanı", 0.3, 1.0, float(preset.drs_factor), 0.01,
+                           key=f"drs_{preset_key}", help="1 = DRS yok. 2025 kalibrasyonu ~0.7")
+vehicle = preset.with_(mu=mu, power=power * 1e3, cl_a=cl_a, cd_a=cd_a, mass=float(mass),
+                       drs_factor=drs_factor)
+
+has_drs = drs_mask(get_track(track_name)) is not None
+use_drs = st.sidebar.checkbox("DRS bölgeleri (2025)", value=has_drs, disabled=not has_drs,
+                              help="DRS bölgeleri 2025 sıralama turlarından çıkarıldı" if has_drs
+                              else "Bu pist için DRS verisi yok")
+use_drs = use_drs and has_drs and vehicle.drs_factor < 1.0
 
 line_kind = st.sidebar.radio(
     "Yarış çizgisi", ["Minimum eğrilik", "Minimum zaman"],
@@ -96,6 +107,7 @@ year = st.sidebar.selectbox("Sezon", [2025, 2024, 2023], disabled=not compare)
 # --------------------------------------------------------------------------- #
 
 track = get_track(track_name)
+drs = drs_mask(track) if use_drs else None
 s_c = cumulative_distance(track.center)
 mc_line = get_min_curvature(track_name, v_width, s_margin)
 
@@ -106,15 +118,16 @@ if line_kind == "Minimum zaman":
         # Adim sayisi ust siniri: 3 asama x 3 ceza x 300 iterasyon (genelde daha erken yakinsar).
         bar.progress(min(i / 2700, 1.0), text=f"Minimum-zaman optimizasyonu: adım {i}, en iyi tur {format_lap_time(t)}")
 
-    mt = get_min_time(track_name, v_width, s_margin, vehicle, float(knot_spacing), _progress=progress)
+    mt = get_min_time(track_name, v_width, s_margin, vehicle, float(knot_spacing), use_drs,
+                      _progress=progress)
     bar.empty()
     line, line_label = mt.line, "Min zaman"
 else:
     line, line_label = mc_line, "Min eğrilik"
 
-center_prof = speed_profile(track.center, vehicle)
-mc_prof = speed_profile(mc_line.points, vehicle)
-race_prof = speed_profile(line.points, vehicle)
+center_prof = speed_profile(track.center, vehicle, drs=drs)
+mc_prof = speed_profile(mc_line.points, vehicle, drs=drs)
+race_prof = speed_profile(line.points, vehicle, drs=drs)
 
 real = None
 if compare:
@@ -199,6 +212,10 @@ def speed_chart() -> go.Figure:
                                  line=dict(color="#777", width=1.2)))
     fig.add_trace(go.Scatter(x=s_c, y=race_prof.v * 3.6, name=line_label,
                              line=dict(color="#d62728", width=1.6)))
+    if drs is not None:  # DRS bolgelerini alt kenarda serit olarak goster
+        y = np.where(drs, 0.0, np.nan)
+        fig.add_trace(go.Scatter(x=s_c, y=y, mode="lines", name="DRS açık",
+                                 line=dict(color="#2ca02c", width=6), hoverinfo="skip"))
     if real is not None:
         o = np.argsort(real.s_car)
         fig.add_trace(go.Scatter(x=real.s_car[o], y=real.v_car[o] * 3.6, mode="markers",
@@ -227,7 +244,38 @@ def lateral_chart() -> go.Figure:
     return fig
 
 
-tab_map, tab_speed, tab_about = st.tabs(["🗺️ Harita", "📈 Hız ve çizgi", "ℹ️ Yöntem"])
+def delta_section() -> None:
+    from racing_line.delta import corner_table, time_delta
+
+    d = time_delta(track, race_prof, real)
+    st.markdown(f"Bitiş çizgisinden itibaren **model − gerçek** zaman farkı ({line_label} çizgisi). "
+                "Eğri aşağı iniyorsa model o bölümde daha hızlı. Bölümler modelin hız minimumlarından "
+                "(virajlar) ayrılır; her bölüm bir frenleme + viraj + çıkıştır.")
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=d.u, y=d.v_real * 3.6, name="Gerçek", line=dict(color="#1f77b4", width=1.4)))
+    fig.add_trace(go.Scatter(x=d.u, y=d.v_model * 3.6, name="Model", line=dict(color="#d62728", width=1.4)))
+    fig.add_trace(go.Scatter(x=d.u, y=d.delta, name="model − gerçek [s]", yaxis="y2",
+                             line=dict(color="#444", width=2)))
+    for c in d.corners:
+        fig.add_vline(x=c.apex, line=dict(color="#bbb", width=1, dash="dot"))
+        fig.add_annotation(x=c.apex, y=1.0, yref="paper", text=f"V{c.number}<br>{c.gain:+.2f}s",
+                           showarrow=False, font=dict(size=10, color="#d62728" if c.gain > 0 else "#1f77b4"))
+    fig.update_layout(height=480, hovermode="x unified", margin=dict(l=0, r=0, t=40, b=0),
+                      xaxis_title="bitiş çizgisinden mesafe [m]", yaxis=dict(title="hız [km/h]"),
+                      yaxis2=dict(title="zaman farkı [s]", overlaying="y", side="right", zeroline=True),
+                      legend=dict(orientation="h", y=-0.2))
+    st.plotly_chart(fig, use_container_width=True)
+    rows = corner_table(d)
+    if rows:
+        best = max(d.corners, key=lambda c: c.gain)
+        worst = min(d.corners, key=lambda c: c.gain)
+        st.markdown(f"Model en çok **V{best.number}** bölümünde kazanıyor ({best.gain:+.2f} s), "
+                    f"en çok **V{worst.number}** bölümünde kaybediyor ({worst.gain:+.2f} s).")
+        st.dataframe(rows, use_container_width=True, hide_index=True)
+
+
+tab_map, tab_speed, tab_delta, tab_about = st.tabs(
+    ["🗺️ Harita", "📈 Hız ve çizgi", "⏱️ Zaman farkı", "ℹ️ Yöntem"])
 with tab_map:
     st.plotly_chart(track_map(), use_container_width=True)
 with tab_speed:
@@ -235,6 +283,11 @@ with tab_speed:
     st.plotly_chart(speed_chart(), use_container_width=True)
     st.subheader("Pist içindeki konum")
     st.plotly_chart(lateral_chart(), use_container_width=True)
+with tab_delta:
+    if real is None:
+        st.info("Zaman farkı analizi için kenar çubuğunda gerçek turla karşılaştırmayı açın.")
+    else:
+        delta_section()
 with tab_about:
     st.markdown("""
 - **Minimum eğrilik:** Pist sınırları içinde toplam kare eğriliği en küçük çizgi
@@ -245,6 +298,9 @@ with tab_about:
 - **Hız profili:** Nokta kütle modeli (sürtünme çemberi, bastırma, sürükleme, motor gücü),
   ileri-geri geçiş yöntemi.
 - **Gerçek veri:** OpenF1 (konum ~3.7 Hz), ICP ile pist koordinatlarına hizalama.
+- **DRS:** 2025 sıralama turlarından çıkarılan bölgelerde sürükleme katsayısı çarpanla azaltılır.
+- **Zaman farkı:** Model ve gerçek tur, bitiş çizgisinden aynı mesafelerde karşılaştırılır;
+  fark viraj bölümlerine ayrılır.
 
 Ayrıntılar için repodaki README'ye bakın.
 """)

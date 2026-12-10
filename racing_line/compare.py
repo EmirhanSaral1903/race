@@ -42,6 +42,10 @@ class RealOnTrack:
     s_car: np.ndarray    # (K,) hiz orneklerinin s'si, [0, L) [m]
     v_car: np.ndarray    # (K,) [m/s]
     drs_car: np.ndarray  # (K,) bool, DRS acik
+    # Tum pencere (turun iki yanindaki paylar dahil): zaman ve SUREKLI s.
+    # Zaman farki analizi (delta.py) icin; sentetik turlarda bos olabilir.
+    t_win: np.ndarray | None = None   # (W,) [s], tur basindan
+    s_win: np.ndarray | None = None   # (W,) monoton artan orta cizgi s'si [m]
 
 
 def map_real_lap(lap: RealLap, track: Track) -> RealOnTrack:
@@ -56,7 +60,7 @@ def map_real_lap(lap: RealLap, track: Track) -> RealOnTrack:
 
     return RealOnTrack(lap=lap, alignment=al, xy=xy[in_pos], s_pos=s[in_pos],
                        alpha_pos=alpha[in_pos], s_car=s_car, v_car=lap.speed[in_car],
-                       drs_car=lap.drs[in_car])
+                       drs_car=lap.drs[in_car], t_win=lap.t_pos, s_win=s_cont)
 
 
 def speed_at(track: Track, v_on_center_index: np.ndarray, s: np.ndarray) -> np.ndarray:
@@ -66,8 +70,9 @@ def speed_at(track: Track, v_on_center_index: np.ndarray, s: np.ndarray) -> np.n
     return np.interp(s % L, np.append(s_c, L), np.append(v_on_center_index, v_on_center_index[0]))
 
 
-def speed_rmse(line_points: np.ndarray, track: Track, real: RealOnTrack, vehicle: Vehicle) -> float:
-    v = speed_at(track, speed_profile(line_points, vehicle).v, real.s_car)
+def speed_rmse(line_points: np.ndarray, track: Track, real: RealOnTrack, vehicle: Vehicle,
+               drs: np.ndarray | None = None) -> float:
+    v = speed_at(track, speed_profile(line_points, vehicle, drs=drs).v, real.s_car)
     return float(np.sqrt(np.mean((v - real.v_car) ** 2)))
 
 
@@ -79,34 +84,41 @@ class Calibration:
 
 
 PARAMS = ("mu", "cl_a", "cd_a", "power")
-BOUNDS = {"mu": (0.8, 2.5), "cl_a": (0.0, 8.0), "cd_a": (0.3, 2.5), "power": (300e3, 900e3)}
+BOUNDS = {"mu": (0.8, 2.5), "cl_a": (0.0, 8.0), "cd_a": (0.3, 2.5), "power": (300e3, 900e3),
+          "drs_factor": (0.3, 1.0)}
+PARAMS_DRS = PARAMS + ("drs_factor",)
 
 
-def calibrate(base: Vehicle, cases: list[tuple[np.ndarray, Track, RealOnTrack]]) -> Calibration:
+def calibrate(base: Vehicle, cases: list[tuple[np.ndarray, Track, RealOnTrack]],
+              params: tuple[str, ...] = PARAMS) -> Calibration:
     """Bir veya birden cok pistin gercek hiz verisine arac parametrelerini uydurur.
 
-    cases: (yaris cizgisi noktalari, pist, gercek tur) uclulerinin listesi.
+    cases:  (yaris cizgisi noktalari, pist, gercek tur) uclulerinin listesi.
+    params: uydurulacak parametreler. "drs_factor" dahilse DRS bolgeleri
+            gercek turun DRS verisinden alinir.
     """
+    zones = [drs_zones(t, r) if "drs_factor" in params else None for _, t, r in cases]
     original = base
     base = base.with_(v_max=np.inf)  # gercek araclarda son hizi direnc + guc belirler
-    x0 = np.array([getattr(base, p) for p in PARAMS], dtype=float)
-    lo = np.array([BOUNDS[p][0] for p in PARAMS])
-    hi = np.array([BOUNDS[p][1] for p in PARAMS])
+    x0 = np.array([getattr(base, p) for p in params], dtype=float)
+    lo = np.array([BOUNDS[p][0] for p in params])
+    hi = np.array([BOUNDS[p][1] for p in params])
     scale = hi - lo  # parametreleri ~[0, 1] araligina olcekle
 
     def vehicle_from(z: np.ndarray) -> Vehicle:
-        return base.with_(**dict(zip(PARAMS, lo + z * scale)))
+        return base.with_(**dict(zip(params, lo + z * scale)))
 
     def residuals(z: np.ndarray) -> np.ndarray:
         vh = vehicle_from(z)
         res = []
-        for pts, track, real in cases:
-            v = speed_at(track, speed_profile(pts, vh).v, real.s_car)
+        for (pts, track, real), mask in zip(cases, zones):
+            v = speed_at(track, speed_profile(pts, vh, drs=mask).v, real.s_car)
             res.append((v - real.v_car) / np.sqrt(len(real.v_car)))  # pist basina esit agirlik
         return np.concatenate(res)
 
     def rmse(vh: Vehicle) -> float:
-        return float(np.sqrt(np.mean([speed_rmse(p, t, r, vh) ** 2 for p, t, r in cases])))
+        return float(np.sqrt(np.mean([speed_rmse(p, t, r, vh, z) ** 2
+                                      for (p, t, r), z in zip(cases, zones)])))
 
     z0 = np.clip((x0 - lo) / scale, 0, 1)
     sol = least_squares(residuals, z0, bounds=(0, 1), diff_step=1e-3, x_scale=1.0)
@@ -123,7 +135,7 @@ class JointCalibration:
 
 def calibrate_with_min_time(base: Vehicle, tracks: list[Track], reals: list[RealOnTrack],
                             iterations: int = 4, tol: float = 0.05, knot_spacing: float = 10.0,
-                            log=print) -> JointCalibration:
+                            log=print, drs: bool = False, relax: float = 0.5) -> JointCalibration:
     """Araci ve minimum-zaman cizgisini birlikte kalibre eder.
 
     Tek basina calibrate(), araci SABIT bir cizgiye (orn. minimum egrilik)
@@ -136,33 +148,54 @@ def calibrate_with_min_time(base: Vehicle, tracks: list[Track], reals: list[Real
         2) araci bu cizgiler uzerinde gercek hiz verisine uydur
 
     tol: pist basina tur suresi degisimi bu kadar saniyenin altina inince dur.
+    drs: DRS'i modele kat: cizgiler gercek turun DRS bolgeleriyle optimize edilir
+         ve drs_factor da uydurulur.
+    relax: yeni parametrelerin agirligi (1 = sondumsuz). mu ve ClA birbirinin
+           yerine gecebildigi icin sondumsuz yineleme iki cozum arasinda gidip
+           gelebiliyor; eski ve yeni degerlerin ortalamasi bunu bastirir.
     """
     from .min_time import minimum_time_line
     from .optimize import minimum_curvature_line
 
     vehicle = base
+    params = PARAMS_DRS if drs else PARAMS
+    zones = [drs_zones(t, r) if drs else None for t, r in zip(tracks, reals)]
+    if drs and vehicle.drs_factor == 1.0:
+        vehicle = vehicle.with_(drs_factor=0.7)
     starts = [minimum_curvature_line(t) for t in tracks]
     prev = None
     history = []
     lines = starts
     for it in range(1, iterations + 1):
-        lines = [minimum_time_line(t, vehicle, start=s, knot_spacing=knot_spacing).line
-                 for t, s in zip(tracks, starts)]
-        cal = calibrate(vehicle, [(ln.points, t, r) for ln, t, r in zip(lines, tracks, reals)])
-        vehicle = cal.vehicle
-        times = [speed_profile(ln.points, vehicle).lap_time for ln in lines]
+        lines = [minimum_time_line(t, vehicle, start=s, knot_spacing=knot_spacing, drs=z).line
+                 for t, s, z in zip(tracks, starts, zones)]
+        cal = calibrate(vehicle, [(ln.points, t, r) for ln, t, r in zip(lines, tracks, reals)], params)
+        if it == 1:
+            vehicle = cal.vehicle
+        else:
+            vehicle = cal.vehicle.with_(**{p: (1 - relax) * getattr(vehicle, p) + relax * getattr(cal.vehicle, p)
+                                           for p in params})
+        times = [speed_profile(ln.points, vehicle, drs=z).lap_time for ln, z in zip(lines, zones)]
         history.append({"iteration": it, "mu": vehicle.mu, "cl_a": vehicle.cl_a,
-                        "cd_a": vehicle.cd_a, "power": vehicle.power, "lap_times": times,
+                        "cd_a": vehicle.cd_a, "power": vehicle.power,
+                        "drs_factor": vehicle.drs_factor, "lap_times": times,
                         "rmse": cal.rmse_after})
         log(f"  tur {it}: mu={vehicle.mu:.3f} ClA={vehicle.cl_a:.2f} CdA={vehicle.cd_a:.2f} "
-            f"P={vehicle.power / 1e3:.0f} kW | " + ", ".join(f"{t:.2f}" for t in times)
+            f"P={vehicle.power / 1e3:.0f} kW DRS={vehicle.drs_factor:.2f} | " + ", ".join(f"{t:.2f}" for t in times)
             + f" | RMSE {cal.rmse_after * 3.6:.1f} km/h")
         if prev is not None and max(abs(a - b) for a, b in zip(times, prev)) < tol:
             break
         prev = times
+    else:
+        # Yakinsamadi: mu/ClA iki cozum arasinda gidip geliyorsa son iki turun
+        # ortalamasi ikisinin ortasidir.
+        if len(history) >= 2:
+            last = history[-2:]
+            vehicle = vehicle.with_(**{p: float(np.mean([h[p] for h in last])) for p in params})
+            log("  yakinsamadi: son iki turun ortalamasi alindi")
     # Son arac icin cizgileri bir kez daha optimize et (cizgi ve arac tutarli olsun).
-    lines = [minimum_time_line(t, vehicle, start=s, knot_spacing=knot_spacing).line
-             for t, s in zip(tracks, starts)]
+    lines = [minimum_time_line(t, vehicle, start=s, knot_spacing=knot_spacing, drs=z).line
+             for t, s, z in zip(tracks, starts, zones)]
     return JointCalibration(vehicle=vehicle, lines=lines, history=history)
 
 

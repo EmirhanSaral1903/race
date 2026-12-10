@@ -32,6 +32,7 @@ class Vehicle:
     cl_a: float          # kaldirma katsayisi x on alan [m^2] (bastirma icin pozitif)
     cd_a: float          # surukleme katsayisi x on alan [m^2]
     v_max: float = np.inf  # mekanik azami hiz [m/s]
+    drs_factor: float = 1.0  # DRS acikken CdA carpani (1 = DRS yok)
 
     def downforce(self, v):
         return 0.5 * RHO * self.cl_a * v**2
@@ -43,6 +44,12 @@ class Vehicle:
         """Hiz v'de lastiklerin saglayabilecegi azami toplam ivme [m/s^2]."""
         return self.mu * (G + self.downforce(v) / self.mass)
 
+    def drag_scale(self, drs: np.ndarray | None) -> np.ndarray | None:
+        """DRS bolgeleri maskesinden (N,) noktasal direnc carpani; DRS yoksa None."""
+        if drs is None or self.drs_factor == 1.0:
+            return None
+        return np.where(drs, self.drs_factor, 1.0)
+
     def with_(self, **changes) -> "Vehicle":
         """Parametreleri degistirilmis bir kopya (orn. yagmur: mu dusuk)."""
         return replace(self, **changes)
@@ -52,11 +59,13 @@ VEHICLES: dict[str, Vehicle] = {
     # Modern F1, dusuk-orta bastirma ayari. ~1000 hp, ~800 kg.
     "f1": Vehicle("F1", mass=800, mu=1.7, power=746e3, cl_a=3.5, cd_a=1.3, v_max=97.0),
     # 2025 Monza, Spa ve Suzuka pole turlarinin (OpenF1) hiz verisine ORTAK
-    # kalibrasyon: cizgi (minimum zaman) ve parametreler donusumlu olarak
-    # yeniden bulunur (compare.calibrate_with_min_time). Degerler EFEKTIF
-    # parametrelerdir: model DRS'i ve agirlik transferini bilmedigi icin bunlari
-    # telafi ederler (orn. guc fiziksel ~750 kW'in altinda cikar).
-    "f1_2025": Vehicle("F1 2025 (kalibre)", mass=800, mu=2.363, power=423e3, cl_a=2.62, cd_a=0.85),
+    # kalibrasyon: minimum-zaman cizgisi ve parametreler (DRS dahil) donusumlu
+    # olarak yeniden bulunur (compare.calibrate_with_min_time, drs=True). mu ve
+    # ClA birbirinin yerine gecebildigi icin yineleme iki cozum arasinda gidip
+    # geliyor; degerler son iki turun ortalamasidir. Degerler EFEKTIF
+    # parametrelerdir (orn. guc fiziksel ~750 kW'in altinda cikar).
+    "f1_2025": Vehicle("F1 2025 (kalibre)", mass=800, mu=2.346, power=446e3, cl_a=2.61, cd_a=0.96,
+                       drs_factor=0.72),
     # GT3 yaris araci (BoP sonrasi tipik degerler).
     "gt3": Vehicle("GT3", mass=1350, mu=1.5, power=370e3, cl_a=2.2, cd_a=1.0),
     # Sportif bir yol araci, yol lastikleri, aero yok.

@@ -96,6 +96,7 @@ def minimum_time_line(
     penalties: tuple[float, ...] = (1.0, 100.0, 1e4),
     seed: int = 0,
     callback=None,
+    drs: np.ndarray | None = None,
 ) -> MinTimeResult:
     """Pist sinirlari icinde tur suresini en aza indiren cizgiyi bulur.
 
@@ -107,6 +108,7 @@ def minimum_time_line(
     penalties:    sirayla kullanilan sinir ihlali cezalari [s / m^2].
     seed:         ek baslangiclar icin rastgele tohum (sonuc tekrarlanabilir).
     callback:     (adim, en_iyi_tur_suresi) ile cagrilir (orn. ilerleme cubugu).
+    drs:          (N,) bool DRS bolgeleri; aracin drs_factor'u orada uygulanir.
     """
     from .speed_jax import make_lap_time  # JAX yalnizca burada gerekli
 
@@ -119,7 +121,7 @@ def minimum_time_line(
     lb = -(track.width_left - margin)
     ub = track.width_right - margin
     s = cumulative_distance(center)
-    lap_time, lap_time_and_grad = make_lap_time(center, normals, vehicle)
+    lap_time, lap_time_and_grad = make_lap_time(center, normals, vehicle, drs=drs)
 
     spacings = [knot_spacing * 4, knot_spacing * 2, knot_spacing]
     bases = [periodic_spline_basis(s, track.length, max(int(round(track.length / ks)), 8))

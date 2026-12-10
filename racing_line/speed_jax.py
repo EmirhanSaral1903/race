@@ -53,7 +53,7 @@ def _params(vh: Vehicle) -> tuple[float, ...]:
 
 
 @partial(jax.jit, static_argnums=(2,))
-def _lap_time(points, params, k_window: int):
+def _lap_time(points, params, k_window: int, drag_scale):
     mass, mu, power, k_down, k_drag, v_max = params
     n = points.shape[0]
     kappa = _curvature(points, k_window)
@@ -71,47 +71,52 @@ def _lap_time(points, params, k_window: int):
         total, lat = grip(v), v * v * jnp.abs(k)
         return _safe_sqrt(total * total - lat * lat)
 
-    def accel(v, k):
+    def accel(v, k, sc):
         engine = power / (mass * jnp.maximum(v, 1.0))
-        return jnp.minimum(remaining(v, k), engine) - k_drag * v * v / mass
+        return jnp.minimum(remaining(v, k), engine) - sc * k_drag * v * v / mass
 
-    def brake(v, k):
-        return remaining(v, k) + k_drag * v * v / mass
+    def brake(v, k, sc):
+        return remaining(v, k) + sc * k_drag * v * v / mass
 
     # En sinirlayici noktayi basa al (secim turevlenmez).
     i0 = jax.lax.stop_gradient(jnp.argmin(v_lat))
     k = jnp.roll(kappa, -i0)
     d = jnp.roll(ds, -i0)
     vl = jnp.roll(v_lat, -i0)
+    sc = jnp.roll(drag_scale, -i0)
     vl_next = jnp.roll(vl, -1)
 
     # Ileri gecis: v[i] -> v[i+1]
     def fwd(v, x):
-        k_i, d_i, lim = x
-        v_new = jnp.minimum(lim, _safe_sqrt(v * v + 2.0 * accel(v, k_i) * d_i))
+        k_i, d_i, lim, sc_i = x
+        v_new = jnp.minimum(lim, _safe_sqrt(v * v + 2.0 * accel(v, k_i, sc_i) * d_i))
         return v_new, v_new
 
-    _, v_tail = jax.lax.scan(fwd, vl[0], (k, d, vl_next))
+    _, v_tail = jax.lax.scan(fwd, vl[0], (k, d, vl_next, sc))
     v = jnp.concatenate([vl[:1], v_tail])           # (n+1,)
     v_start = jnp.minimum(v[0], v[n])
     v = v.at[0].set(v_start).at[n].set(v_start)
 
     # Geri gecis: v[i+1] -> v[i]
     k_next = jnp.roll(k, -1)
+    sc_next = jnp.roll(sc, -1)
 
     def bwd(v_after, x):
-        v_fwd_i, k_n, d_i = x
-        v_i = jnp.minimum(v_fwd_i, _safe_sqrt(v_after * v_after + 2.0 * brake(v_after, k_n) * d_i))
+        v_fwd_i, k_n, d_i, sc_n = x
+        v_i = jnp.minimum(v_fwd_i, _safe_sqrt(v_after * v_after + 2.0 * brake(v_after, k_n, sc_n) * d_i))
         return v_i, v_i
 
-    _, v_head = jax.lax.scan(bwd, v[n], (v[:n], k_next, d), reverse=True)
+    _, v_head = jax.lax.scan(bwd, v[n], (v[:n], k_next, d, sc_next), reverse=True)
     v_all = jnp.concatenate([v_head, v_head[:1]])   # (n+1,), dongu kapali
     return jnp.sum(2.0 * d / (v_all[:-1] + v_all[1:]))
 
 
 def make_lap_time(center: np.ndarray, normals: np.ndarray, vehicle: Vehicle,
-                  curvature_baseline: float = CURVATURE_BASELINE):
+                  curvature_baseline: float = CURVATURE_BASELINE,
+                  drs: np.ndarray | None = None):
     """alpha -> (tur suresi, gradyan) fonksiyonu dondurur (NumPy girdi/cikti).
+
+    drs: (N,) bool DRS bolgeleri (speed_profile ile ayni anlam).
 
     Egrilik tabani (nokta sayisi) orta cizginin nokta araligindan bir kez
     hesaplanir; cizgi kaydikca aralik birkac yuzde degisse de taban sabit kalir.
@@ -120,9 +125,11 @@ def make_lap_time(center: np.ndarray, normals: np.ndarray, vehicle: Vehicle,
     c = jnp.asarray(center)
     nrm = jnp.asarray(normals)
     params = tuple(jnp.asarray(x) for x in _params(vehicle))
+    scale = vehicle.drag_scale(drs)
+    scale = jnp.ones(len(center)) if scale is None else jnp.asarray(scale, dtype=float)
 
     def t_of_alpha(alpha):
-        return _lap_time(c + alpha[:, None] * nrm, params, k_window)
+        return _lap_time(c + alpha[:, None] * nrm, params, k_window, scale)
 
     vg = jax.jit(jax.value_and_grad(t_of_alpha))
     f = jax.jit(t_of_alpha)

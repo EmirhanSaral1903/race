@@ -89,3 +89,24 @@ def test_min_time_multi_start_reports_each_start():
     assert len(res.start_times) == 2
     assert res.lap_time == pytest.approx(min(res.start_times), abs=1e-9) or res.lap_time < min(res.start_times)
     assert seen and seen[0][0] == 1
+
+
+def test_jax_drs_matches_numpy_and_speeds_up():
+    track = asymmetric_track()
+    vh = VEHICLES["f1_2025"].with_(drs_factor=0.6)
+    alpha = minimum_curvature_line(track).alpha
+    pts = track.center + alpha[:, None] * track.normals
+    v = speed_profile(pts, vh).v
+    drs = v > np.quantile(v, 0.6)
+    value, value_and_grad = make_lap_time(track.center, track.normals, vh, drs=drs)
+    t_drs = speed_profile(pts, vh, drs=drs).lap_time
+    assert value(alpha) == pytest.approx(t_drs, abs=1e-5)
+    assert t_drs < speed_profile(pts, vh).lap_time  # DRS direnci azaltir -> daha hizli
+    # Gradyan da DRS'li surumle tutarli olmali.
+    s = cumulative_distance(track.center)
+    d = _smooth_perturbation(s, s[-1], 1.0, np.random.default_rng(5))
+    _, g = value_and_grad(alpha)
+    h = 1e-3
+    fd = (speed_profile(pts + h * d[:, None] * track.normals, vh, drs=drs).lap_time
+          - speed_profile(pts - h * d[:, None] * track.normals, vh, drs=drs).lap_time) / (2 * h)
+    assert g @ d == pytest.approx(fd, rel=1e-3, abs=1e-6)

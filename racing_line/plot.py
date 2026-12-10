@@ -282,3 +282,39 @@ def plot_comparison(track: Track, line: RacingLine, real, preset: SpeedProfile,
     table.set_fontsize(9)
     table.scale(1, 1.9)
     return _save(fig, out)
+
+
+def plot_delta(analysis, real_label: str, model_label: str, title: str, out: Path) -> Path:
+    """Hiz (model vs gercek) ve birikimli zaman farki; viraj bolumleri kazancla etiketli."""
+    a = analysis
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(13, 7.5), sharex=True,
+                                   gridspec_kw={"height_ratios": [1.3, 1]})
+    ax1.plot(a.u, a.v_real * 3.6, color="tab:blue", lw=1.3, label=real_label)
+    ax1.plot(a.u, a.v_model * 3.6, color="tab:red", lw=1.3, label=model_label)
+    ax1.set_ylabel("hiz [km/h]")
+    ax1.legend(loc="lower right")
+    ax1.set_title(title)
+    ax1.grid(alpha=0.3)
+
+    d = a.delta
+    ax2.plot(a.u, d, color="black", lw=1.4)
+    ax2.fill_between(a.u, 0, d, where=d < 0, color="tab:red", alpha=0.25, label="model onde")
+    ax2.fill_between(a.u, 0, d, where=d > 0, color="tab:blue", alpha=0.25, label="gercek onde")
+    ax2.axhline(0, color="0.3", lw=0.8)
+    ax2.set_ylabel("model - gercek [s]")
+    ax2.set_xlabel("bitis cizgisinden mesafe [m]")
+    ax2.grid(alpha=0.3)
+    ax2.legend(loc="lower left")
+
+    top = ax1.get_ylim()[1]
+    for i, c in enumerate(a.corners):
+        if i % 2 == 0:
+            for ax in (ax1, ax2):
+                ax.axvspan(c.start, c.end, color="0.92", zorder=0)
+        ax1.text(c.apex, top * 0.97, f"V{c.number}", ha="center", va="top", fontsize=8)
+        color = "tab:red" if c.gain > 0 else "tab:blue"
+        ax2.text((c.start + c.end) / 2, ax2.get_ylim()[1] * 0.92, f"{c.gain:+.2f}",
+                 ha="center", va="top", fontsize=8, color=color)
+    ax1.set_xlim(a.u[0], a.u[-1])
+    fig.tight_layout()
+    return _save(fig, out)

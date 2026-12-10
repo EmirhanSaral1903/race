@@ -86,13 +86,18 @@ def _brake(v: float, kappa: float, vh: Vehicle, drag_scale: float = 1.0) -> floa
 
 def speed_profile(points: np.ndarray, vehicle: Vehicle,
                   curvature_baseline: float = CURVATURE_BASELINE,
-                  drag_scale: np.ndarray | None = None) -> SpeedProfile:
+                  drag_scale: np.ndarray | None = None,
+                  drs: np.ndarray | None = None) -> SpeedProfile:
     """Kapali bir cizgi icin hiz profili ve tur suresi.
 
     drag_scale: (N,) her noktada hava direnci carpani (orn. DRS acikken < 1).
-    Viraj limitini etkilemez; yalnizca hizlanma ve frenlemeyi degistirir.
+                Viraj limitini etkilemez; yalnizca hizlanma ve frenlemeyi degistirir.
+    drs:        (N,) bool DRS bolgeleri; drag_scale verilmemisse aracin
+                drs_factor'u bu bolgelerde uygulanir.
     """
     n = len(points)
+    if drag_scale is None:
+        drag_scale = vehicle.drag_scale(drs)
     scale = np.ones(n) if drag_scale is None else np.asarray(drag_scale, dtype=float)
     kappa = curvature(points, curvature_window(points, curvature_baseline))
     ds = segment_lengths(points)  # ds[i]: i -> i+1

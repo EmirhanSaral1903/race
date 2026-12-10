@@ -61,6 +61,7 @@ Pist verisi ilk çalıştırmada `data/tracks/` klasörüne indirilir. Grafikler
 | `--starts` | `1` | Minimum-zaman için başlangıç sayısı (en iyisi seçilir) |
 | `--compare` | kapalı | Seansın en hızlı turunu OpenF1'den indirip modelle karşılaştırır |
 | `--year` | `2025` | Karşılaştırma sezonu |
+| `--no-drs` | kapalı | DRS bölgelerini yok say (varsayılan: 2025 DRS bölgeleri, veri olan 10 pistte) |
 | `--out` | `outputs` | Çıktı klasörü |
 
 **Pistler:** Austin, BrandsHatch, Budapest, Catalunya, Hockenheim, IMS, Melbourne, MexicoCity, Montreal, Monza, MoscowRaceway, Norisring, Nuerburgring, Oschersleben, Sakhir, SaoPaulo, Sepang, Shanghai, Silverstone, Sochi, Spa, Spielberg, Suzuka, YasMarina, Zandvoort
@@ -170,37 +171,41 @@ Kötü uyum (RMS > 4 m ya da kapsama < %95) otomatik olarak uyarı verir.
 
 **Kalibrasyon** ([compare.py](racing_line/compare.py)): Araç parametreleri $(\mu, C_LA, C_DA, P)$, gerçek hız verisine en küçük karelerle uydurulur.
 
-Araç ve çizgi birbirine bağlıdır: hangi çizgi üzerinde kalibre edildiği, bulunan tutuşu doğrudan etkiler. İlk sürümde `f1_2025` minimum eğrilik çizgisi üzerinde kalibre edilmişti; minimum-zaman çizgisi o araçla gerçek pole'lardan ~3 s hızlı çıkıyordu. Artık **ortak kalibrasyon** yapılıyor (`calibrate_with_min_time`): Monza, Spa ve Suzuka için (1) mevcut araçla minimum-zaman çizgisi bulunur, (2) parametreler o çizgiler üzerinde yeniden uydurulur; bu dört kez tekrarlanır.
+Araç ve çizgi birbirine bağlıdır: hangi çizgi üzerinde kalibre edildiği, bulunan tutuşu doğrudan etkiler. İlk sürümde `f1_2025` minimum eğrilik çizgisi üzerinde kalibre edilmişti; minimum-zaman çizgisi o araçla gerçek pole'lardan ~3 s hızlı çıkıyordu. Artık **ortak kalibrasyon** yapılıyor (`calibrate_with_min_time(..., drs=True)`): Monza, Spa ve Suzuka için (1) mevcut araçla ve gerçek turun DRS bölgeleriyle minimum-zaman çizgisi bulunur, (2) parametreler (DRS çarpanı dahil) o çizgiler üzerinde yeniden uydurulur. Yeni parametreler eskileriyle yarı yarıya karıştırılarak (sönüm) bu sekiz kez tekrarlanır.
 
-| Yineleme | μ | ClA | CdA | P [kW] | Monza / Spa / Suzuka | Hız RMSE |
-|------|------|------|------|------|------|------|
-| 1 | 2.08 | 3.52 | 0.89 | 457 | 78.06 / 101.99 / 85.28 s | 15.5 km/h |
-| 2 | 2.50 | 2.22 | 0.69 | 400 | 78.08 / 100.93 / 85.08 s | 14.9 km/h |
-| 3 | 2.41 | 2.33 | 0.96 | 465 | 78.60 / 100.60 / 85.24 s | 15.9 km/h |
-| 4 → `f1_2025` | **2.36** | **2.62** | **0.85** | **423** | 78.58 / 100.59 / 85.13 s | 15.7 km/h |
+| Yineleme | μ | ClA | CdA | P [kW] | DRS | Monza / Spa / Suzuka | Hız RMSE |
+|------|------|------|------|------|------|------|------|
+| 1 | 2.24 | 2.87 | 1.11 | 483 | 0.70 | 78.33 / 101.23 / 85.30 s | 14.8 km/h |
+| 2 | 2.37 | 2.53 | 0.97 | 449 | 0.73 | 78.06 / 100.70 / 84.96 s | 14.3 km/h |
+| 3 | 2.27 | 2.82 | 1.03 | 460 | 0.71 | 78.16 / 100.81 / 85.00 s | 14.8 km/h |
+| … | | | | | | | |
+| 7 | 2.29 | 2.76 | 1.00 | 455 | 0.71 | 78.17 / 100.75 / 85.20 s | 15.0 km/h |
+| 8 | 2.40 | 2.45 | 0.92 | 437 | 0.73 | 78.11 / 100.56 / 84.92 s | 14.7 km/h |
+| 7–8 ort. → `f1_2025` | **2.35** | **2.61** | **0.96** | **446** | **0.72** | | |
 
-Tur süreleri iki yinelemeden sonra ±0.5 s içinde sabitleniyor, ancak parametreler tam yakınsamıyor: μ ile ClA birbirinin yerine geçebiliyor (ikisi de viraj hızını artırır), yani veri bu ikisini tek başına ayırt edemiyor.
+- **DRS çarpanı kararlı:** her yinelemede 0.70–0.73, yani DRS açıkken direnç ~%28 düşüyor. DRS'siz kalibrasyona göre hız hatası ~1 km/h azaldı ve CdA daha fiziksel bir değere (0.85 → 0.96) çıktı.
+- **μ ile ClA yakınsamıyor:** sönümsüz yinelemede 2.2 ↔ 2.5 arasında, sönümle 2.29 ↔ 2.40 arasında gidip geliyor. İkisi de viraj hızını artırır; tek bir (μ, ClA) çifti hem yavaş hem hızlı virajları aynı anda iyi tutturamıyor (aşağıdaki zaman farkı analizi nedenini gösteriyor). Tur süreleri ise ±0.3 s içinde sabit, bu yüzden son iki yinelemenin ortalaması alındı.
 
 Sonuçlar (2025 sıralama, pole turları; hepsi [scripts/reproduce.py](scripts/reproduce.py) ile üretildi, tam çıktı [docs/results.md](docs/results.md)):
 
 | Pist | Rol | Gerçek pole | Min eğrilik çizgisi | Min zaman çizgisi |
 |------|------|------|------|------|
-| Monza | kalibrasyon | 1:18.792 | +2.13 s | **−0.40 s** |
-| Spa | kalibrasyon | 1:40.562 | +3.58 s | **−0.20 s** |
-| Suzuka | kalibrasyon | 1:26.983 | +1.35 s | **−2.08 s** |
-| Silverstone | test | 1:24.892 | +1.67 s | **−1.75 s** |
-| Budapest | test | 1:14.890 | +2.54 s | **−0.86 s** |
-| Austin | test | 1:32.510 | +1.25 s | **−2.69 s** |
+| Monza | kalibrasyon | 1:18.792 | +1.61 s | **−0.77 s** |
+| Spa | kalibrasyon | 1:40.562 | +3.56 s | **−0.13 s** |
+| Suzuka | kalibrasyon | 1:26.983 | +1.19 s | **−2.15 s** |
+| Silverstone | test | 1:24.892 | +1.40 s | **−1.93 s** |
+| Budapest | test | 1:14.890 | +2.24 s | **−1.08 s** |
+| Austin | test | 1:32.510 | +0.71 s | **−3.21 s** |
 
-Kalibrasyonda **hiç kullanılmamış** üç pistte gerçek pole turu her zaman iki modelin arasında kalıyor: minimum eğrilik çizgisi 1.3–2.5 s yavaş, minimum-zaman çizgisi 0.9–2.7 s hızlı. Model çizgisi optimal, gerçek pilot ise sınırda biraz pay bırakıyor ve nokta kütle modelinin bilmediği kısıtlarla (ağırlık transferi, lastik sıcaklığı) sürüyor; bu yüzden min-zaman modelinin hafifçe hızlı çıkması beklenen bir durum. Suzuka ve Austin gibi çok virajlı pistlerde fark büyüyor.
+Kalibrasyonda **hiç kullanılmamış** üç pistte gerçek pole turu her zaman iki modelin arasında kalıyor: minimum eğrilik çizgisi 0.7–2.2 s yavaş, minimum-zaman çizgisi 1.1–3.2 s hızlı. DRS'li model, DRS'siz önceki sürüme göre test pistlerinde biraz daha hızlı çıkıyor (ortalama −0.3 s); hız eğrisini daha iyi tutturuyor ama tur süresini daha iyi tahmin etmiyor. Model çizgisi optimal, gerçek pilot ise sınırda biraz pay bırakıyor ve nokta kütle modelinin bilmediği kısıtlarla (ağırlık transferi, lastik sıcaklığı) sürüyor; bu yüzden min-zaman modelinin hafifçe hızlı çıkması beklenen bir durum. Suzuka ve Austin gibi çok virajlı pistlerde fark büyüyor.
 
 **Bulgular:**
 - Gerçek pilotların çizgisi, minimum eğrilik çizgisini pistin büyük kısmında birkaç metre içinde takip ediyor (yukarıdaki görselde alttaki panel). Şikanlarda dışarıdan girip apekse değme deseni neredeyse aynı.
-- Tur süresi iyi tahmin edilse de nokta nokta hız hatası (RMSE) 15–23 km/h civarında kalıyor. Zaman ve konum eşlemesi kontrol edildi ve doğru; fark modelin yapısından geliyor:
-  - Sıralamada DRS açık olduğu için düzlüklerde direnç daha düşük.
+- Tur süresi iyi tahmin edilse de nokta nokta hız hatası (RMSE) 14–19 km/h (min-zaman çizgisinde) civarında kalıyor. Zaman ve konum eşlemesi kontrol edildi ve doğru; fark modelin yapısından geliyor:
+  - Gerçek araç hızlı virajlarda modelden hızlı, yavaş virajlarda yavaş (bkz. "Zaman farkı analizi").
   - Gerçek çizgi bazı virajlarda farklı (örneğin Parabolica öncesi sola daha erken geçiş).
   - Nokta kütle modelinde ağırlık transferi yok.
-- Kalibre parametreler fiziksel değil **efektif** değerlerdir. Model eksik etkileri bu parametrelerle telafi eder; örneğin bulunan güç (~420 kW), gerçek ~750 kW'ın altında.
+- Kalibre parametreler fiziksel değil **efektif** değerlerdir. Model eksik etkileri bu parametrelerle telafi eder; örneğin bulunan güç (~445 kW), gerçek ~750 kW'ın altında.
 
 ### Faz 5: Minimum-zaman çizgisi
 
@@ -215,18 +220,18 @@ $$\alpha = \alpha_{\text{ref}} + B\,c, \qquad \min_c \; T(\alpha) + w \sum \text
 - Kabadan inceye: 40 m → 20 m → 10 m düğüm aralığı. Her aşamada ceza katsayısı $w$ = 1 → 100 → 10⁴ artırılır; sınır ihlali sonda milimetre düzeyine iner.
 - Çözücü L-BFGS-B. İsteğe bağlı çok başlangıç (`--starts`): pürüzsüz bozulmuş başlangıçlardan en iyisi seçilir.
 
-Sonuçlar (`f1_2025` aracı, 10 m düğüm, 3 başlangıç):
+Sonuçlar (`f1_2025` aracı, DRS dahil, 10 m düğüm, 3 başlangıç):
 
 | Pist | Min eğrilik | Min zaman | Kazanç | 3 başlangıcın yayılımı | Süre |
 |------|------|------|------|------|------|
-| Monza | 1:20.926 | 1:18.388 | 2.54 s | 0.01 s | ~18 s |
-| Spa | 1:44.140 | 1:40.357 | 3.78 s | 0.02 s | ~23 s |
-| Suzuka | 1:28.328 | 1:24.907 | 3.42 s | 0.03 s | ~17 s |
-| Silverstone | 1:26.559 | 1:23.138 | 3.42 s | 0.02 s | ~19 s |
+| Monza | 1:20.400 | 1:18.019 | 2.38 s | 0.01 s | ~19 s |
+| Spa | 1:44.123 | 1:40.430 | 3.69 s | 0.05 s | ~25 s |
+| Suzuka | 1:28.175 | 1:24.828 | 3.35 s | 0.06 s | ~19 s |
+| Silverstone | 1:26.293 | 1:22.961 | 3.33 s | 0.01 s | ~19 s |
 
 Kazanç beklenen yerlerden geliyor: uzun düzlüklerden önceki virajlar (Monza'da Lesmo, Ascari, Parabolica). Parabolica'da çizgi viraja girmeden dışa açılıyor ve virajın büyük kısmını sabit yarıçapla dönüyor. Silverstone'da Maggotts/Becketts frene basmadan geçiliyor.
 
-**Gerçek pilotla karşılaştırma:** Dört pistin üçünde minimum-zaman çizgisi gerçek pole turunun çizgisine yaklaşıyor. Gerçek konumların çizgiye ortalama yanal uzaklığı şöyle değişiyor: Spa 1.67 → 1.41 m, Suzuka 2.60 → 2.11 m, Silverstone 2.13 → 1.93 m; Monza'da 1.18 → 1.34 m. Nokta nokta hız hatası da her pistte azalıyor (örneğin Spa 17.2 → 14.6 km/h, Silverstone 20.7 → 16.8 km/h): gerçek pilot, minimum eğrilik çizgisinden çok minimum-zaman çizgisine benzer sürüyor.
+**Gerçek pilotla karşılaştırma:** Dört pistin üçünde minimum-zaman çizgisi gerçek pole turunun çizgisine yaklaşıyor. Gerçek konumların çizgiye ortalama yanal uzaklığı şöyle değişiyor: Spa 1.67 → 1.42 m, Suzuka 2.60 → 2.12 m, Silverstone 2.13 → 1.94 m; Monza'da 1.18 → 1.34 m. Nokta nokta hız hatası da her pistte azalıyor (örneğin Spa 17.1 → 14.2 km/h, Silverstone 20.4 → 16.0 km/h): gerçek pilot, minimum eğrilik çizgisinden çok minimum-zaman çizgisine benzer sürüyor.
 
 #### Sağlamlaştırma: bulunan hatalar
 
@@ -253,18 +258,48 @@ Düzeltmelerden sonra pürüzsüz bozulmuş başlangıçlar (1.8 m'ye kadar) Mon
 
 ### DRS etkisi
 
-Sıralamada DRS bölgelerinde arka kanat açılır ve hava direnci düşer. Temel model tek bir CdA kullandığı için bu değer turun ortalamasıdır: DRS düzlüklerinde fazla, diğer yerlerde az direnç. OpenF1 araç verisindeki `drs` alanı (10/12/14 = açık) ile her pistin DRS bölgeleri gerçek turdan çıkarılır ve hız profiline yerel bir direnç çarpanı eklenir (`speed_profile(..., drag_scale=...)`). Sonra CdA (DRS kapalı) ve DRS çarpanı gerçek hız verisine birlikte uydurulur (`compare.fit_drs`; μ, ClA ve P sabit). Çizgi `f1_2025` minimum-zaman çizgisi. Kaynak: [scripts/drs.py](scripts/drs.py), çıktı [docs/drs.md](docs/drs.md).
+Sıralamada DRS bölgelerinde arka kanat açılır ve hava direnci düşer. Tek bir CdA kullanan model bunu ortalar: DRS düzlüklerinde fazla, diğer yerlerde az direnç.
+
+- **Veri:** OpenF1 araç verisindeki `drs` alanı (10/12/14 = açık) ile DRS bölgeleri 2025 pole turlarından çıkarılır ve pist uzunluğunun kesri olarak [drs_data.py](racing_line/drs_data.py) içinde saklanır ([scripts/make_drs_zones.py](scripts/make_drs_zones.py)). Hizalaması iyi olan 10 pistte veri var; internet gerekmez.
+- **Model:** `Vehicle.drs_factor`, DRS açıkken CdA çarpanıdır. Hız profili (NumPy ve JAX) bu bölgelerde direnci çarpanla azaltır. Minimum-zaman optimizasyonu da DRS'i görür. `f1_2025` profilinde çarpan 0.72 (ortak kalibrasyon). Komut satırında `--no-drs`, web arayüzünde "DRS bölgeleri" kutusu ve çarpan kaydırıcısı ile kapatılabilir.
+
+Pist başına ayrı uydurma (CdA ve DRS çarpanı birlikte; μ, ClA, P sabit), kaynak [scripts/drs.py](scripts/drs.py), çıktı [docs/drs.md](docs/drs.md):
 
 | Pist | DRS açık mesafe | DRS çarpanı | Hız RMSE, DRS bölgesinde | DRS'in tur kazancı |
 |------|------|------|------|------|
-| Monza | %27 | 0.82 | 18.1 → 5.3 km/h | 0.44 s |
-| Spa | %16 | 0.77 | 11.2 → 9.5 km/h | 0.40 s |
-| Suzuka | %12 | 0.61 | 8.3 → 4.7 km/h | 0.62 s |
-| Silverstone | %22 | 0.75 | 9.2 → 6.1 km/h | 0.53 s |
-| Budapest | %23 | 0.50 | 9.0 → 5.8 km/h | 0.92 s |
-| Austin | %24 | 0.59 | 9.5 → 6.7 km/h | 0.99 s |
+| Monza | %27 | 0.81 | 21.4 → 4.4 km/h | 0.47 s |
+| Spa | %16 | 0.77 | 12.2 → 9.1 km/h | 0.42 s |
+| Suzuka | %12 | 0.63 | 9.7 → 3.7 km/h | 0.61 s |
+| Silverstone | %22 | 0.76 | 10.4 → 5.1 km/h | 0.52 s |
+| Budapest | %23 | 0.52 | 9.6 → 5.2 km/h | 0.93 s |
+| Austin | %24 | 0.59 | 10.1 → 6.0 km/h | 1.08 s |
 
-DRS bölgelerindeki hız hatası belirgin şekilde azalıyor; Monza'da düzlüklerdeki sistematik hata neredeyse tamamen kayboluyor. Direnç azalması ortalama ~%33, tur kazancı 0.4–1.0 s. Çarpan pistten piste değişiyor çünkü her pistte ayrı uydurulan CdA, modelin diğer eksiklerini de telafi ediyor (yüksek bastırmalı Budapest'te kapalı CdA yüksek, çarpan düşük çıkıyor). Bu yüzden değerler fiziksel ölçüm değil, efektif tahmindir. DRS henüz `f1_2025` profiline ve minimum-zaman optimizasyonuna eklenmedi.
+DRS bölgelerindeki hız hatası belirgin şekilde azalıyor; Monza'da düzlüklerdeki sistematik hata neredeyse tamamen kayboluyor. Direnç azalması ortalama ~%32, tur kazancı 0.4–1.1 s. Pist başına çarpan değişiyor, çünkü her pistte ayrı uydurulan CdA modelin diğer eksiklerini de telafi ediyor (yüksek bastırmalı Budapest'te kapalı CdA yüksek, çarpan düşük). Üç pistin ortak kalibrasyonunda ise çarpan çok kararlı (0.70–0.73).
+
+### Zaman farkı analizi
+
+![Monza zaman farkı](docs/images/Monza_2025_delta.png)
+
+[delta.py](racing_line/delta.py) model turunu gerçek turla bitiş çizgisinden itibaren aynı mesafelerde karşılaştırır: $\Delta(u) = t_{model}(u) - t_{gerçek}(u)$ (negatif: model önde).
+
+- Gerçek zaman, hız verisinin mesafeye göre integraliyle bulunur ve resmi tur süresine ölçeklenir. Konum örnekleri ~3.7 Hz ve metrelerce gürültülü olduğu için zamanı doğrudan konumdan okumak testere dişi gibi bir eğri veriyordu.
+- Pist, modelin hız minimumlarından (virajlar) bölümlere ayrılır. Bölüm sınırları iki viraj arasındaki en hızlı noktalardır; 150 m'den yakın minimumlar (şikanlar) tek viraj sayılır. Her bölümde $\Delta$'nın değişimi o virajda kazanılan/kaybedilen süredir; bölümlerin toplamı tur farkına eşittir.
+- Komut satırında `--compare` tabloyu ve grafiği üretir; web arayüzünde "Zaman farkı" sekmesi.
+
+Modelin (min-zaman çizgisi, `f1_2025`) en çok kazandığı ve kaybettiği bölüm; parantezde viraj minimum hızı, model / gerçek:
+
+| Pist | En çok kazandığı | En çok kaybettiği |
+|------|------|------|
+| Monza | Roggia (2132 m): +0.87 s (145 / 111 km/h) | Lesmo 2 bölümü (2808 m): −0.41 s (178 / 190 km/h) |
+| Spa | 6775 m: +0.92 s (73 / 75 km/h) | 2470 m: −0.47 s (139 / 175 km/h) |
+| Suzuka | 2882 m: +0.80 s (64 / 77 km/h) | 812 m: −0.24 s (154 / 178 km/h) |
+| Silverstone | 5486 m: +1.03 s (123 / 106 km/h) | 1968 m: −0.32 s (157 / 183 km/h) |
+| Budapest | 616 m: +0.43 s (88 / 98 km/h) | 1792 m: −0.41 s (206 / 249 km/h) |
+| Austin | 2546 m: +0.82 s (69 / 80 km/h) | 4984 m: −0.03 s (214 / 218 km/h) |
+
+Mesafeler bitiş çizgisinden, apeks konumudur (tam tablo [docs/results.md](docs/results.md)).
+
+**Bulgu:** Desen her pistte aynı. Model **yavaş virajlarda** ve onlardan çıkışta kazanıyor, **hızlı virajlarda** kaybediyor: en çok kaybettiği bölümlerde gerçek araç virajı Spa'da 36 km/h, Budapest'te 43 km/h, Silverstone'da 26 km/h daha hızlı dönüyor. Yani gerçek aracın tutuşu hızla modelin varsaydığından daha çok artıyor (daha fazla aerodinamik, daha az mekanik tutuş). Tek pistte kalibrasyon da bunu söylüyor: yalnız Monza'ya uydurulduğunda μ 1.60'a düşüp ClA 5.25'e çıkıyor. Ortak kalibrasyonda μ/ClA'nın yakınsamamasının sebebi bu: nokta kütle modelinde tek bir (μ, ClA) çifti iki uca birden uymuyor. Yavaş virajlardan çıkışta modelin kazancı, hızlanmada sürtünme çemberinin tamamını (dört tekerlek) kullanmasından da geliyor; gerçekte yalnızca arka tekerlekler iter. Bir sonraki model iyileştirmesi bu ikisi olmalı: lastik yük hassasiyeti ve arkadan çekiş sınırı.
 
 ### Performans notu
 
@@ -283,12 +318,15 @@ racing_line/
   compare.py    # Faz 4: gerçek-model karşılaştırması ve kalibrasyon
   min_time.py   # Faz 5: minimum-zaman çizgisi
   speed_jax.py  # Faz 5: türevlenebilir tur süresi (JAX)
+  delta.py      # model - gerçek zaman farkı ve viraj bölümleri
+  drs_data.py   # 2025 DRS bölgeleri (scripts/make_drs_zones.py üretir)
   plot.py       # grafikler
   __main__.py   # komut satırı arayüzü
 app.py          # Faz 5: Streamlit web arayüzü
 scripts/reproduce.py  # README'deki tüm tabloları yeniden üretir (docs/results.md)
 scripts/drs.py        # DRS etkisi analizi (docs/drs.md)
-tests/          # pytest testleri (geometri, optimizasyon, hız profili, hizalama, kalibrasyon, DRS; ağ gerektirmez)
+scripts/make_drs_zones.py  # DRS bölgelerini OpenF1'den çıkarır
+tests/          # pytest testleri (geometri, optimizasyon, hız profili, hizalama, kalibrasyon, DRS, zaman farkı; ağ gerektirmez)
 ```
 
 ## Testler
@@ -297,7 +335,7 @@ tests/          # pytest testleri (geometri, optimizasyon, hız profili, hizalam
 python -m pytest
 ```
 
-README'deki sonuçları yeniden üretmek için (internet gerekir, ~4 dk; `--offline` yalnızca Faz 2–3, `--joint` ortak kalibrasyonu da baştan çalıştırır):
+README'deki sonuçları yeniden üretmek için (internet gerekir, ~3 dk; `--offline` yalnızca Faz 2–3, `--joint` ortak kalibrasyonu da baştan çalıştırır):
 
 ```powershell
 python scripts/reproduce.py

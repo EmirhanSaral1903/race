@@ -132,3 +132,18 @@ def resample(track: Track, step: float = 3.0, smoothing: float = 1.0) -> Track:
         width_right=np.interp(u_new, u, wr),
         width_left=np.interp(u_new, u, wl),
     )
+
+
+def drs_mask(track: Track) -> np.ndarray | None:
+    """(N,) bool: 2025 DRS bolgeleri (racing_line/drs_data.py); veri yoksa None."""
+    from .drs_data import DRS_ZONES
+    from .geometry import cumulative_distance
+
+    zones = DRS_ZONES.get(track.name)
+    if not zones:
+        return None
+    f = cumulative_distance(track.center) / track.length
+    mask = np.zeros(track.n_points, dtype=bool)
+    for a, b in zones:
+        mask |= (f >= a) & (f <= b) if a <= b else (f >= a) | (f <= b)
+    return mask

@@ -35,22 +35,34 @@ Adim yakinsamasi (Monza, F1): 3 m 80.175 s, 1.5 m 80.147 s, fark 0.028 s
 | Catalunya | 6.2 m | 95% | UYARI |
 | YasMarina | 8.4 m | 85% | UYARI |
 
-## Faz 4-5: `F1 2025 (kalibre)` ile tur sureleri (mu=2.363, ClA=2.62, CdA=0.85, P=423 kW)
+## Faz 4-5: `F1 2025 (kalibre)` ile tur sureleri (mu=2.346, ClA=2.61, CdA=0.96, P=446 kW, DRS x0.72)
 | Pist | Rol | Gercek pole | Min egrilik | Min zaman | Hiz RMSE km/h (egrilik / zaman) |
 |------|------|------|------|------|------|
-| Monza | kalibrasyon | 1:18.792 | 1:20.926 (+2.13 s) | 1:18.388 (-0.40 s) | 18.5 / 17.3 |
-| Spa | kalibrasyon | 1:40.562 | 1:44.140 (+3.58 s) | 1:40.357 (-0.20 s) | 17.2 / 14.6 |
-| Suzuka | kalibrasyon | 1:26.983 | 1:28.328 (+1.35 s) | 1:24.907 (-2.08 s) | 17.4 / 16.0 |
-| Silverstone | test | 1:24.892 | 1:26.559 (+1.67 s) | 1:23.138 (-1.75 s) | 20.7 / 16.8 |
-| Budapest | test | 1:14.890 | 1:17.435 (+2.54 s) | 1:14.035 (-0.86 s) | 17.5 / 16.8 |
-| Austin | test | 1:32.510 | 1:33.756 (+1.25 s) | 1:29.821 (-2.69 s) | 22.5 / 19.1 |
+| Monza | kalibrasyon | 1:18.792 | 1:20.400 (+1.61 s) | 1:18.019 (-0.77 s) | 16.9 / 15.5 |
+| Spa | kalibrasyon | 1:40.562 | 1:44.123 (+3.56 s) | 1:40.430 (-0.13 s) | 17.1 / 14.2 |
+| Suzuka | kalibrasyon | 1:26.983 | 1:28.175 (+1.19 s) | 1:24.828 (-2.15 s) | 17.1 / 15.4 |
+| Silverstone | test | 1:24.892 | 1:26.293 (+1.40 s) | 1:22.961 (-1.93 s) | 20.4 / 16.0 |
+| Budapest | test | 1:14.890 | 1:17.126 (+2.24 s) | 1:13.815 (-1.08 s) | 17.5 / 16.5 |
+| Austin | test | 1:32.510 | 1:33.215 (+0.71 s) | 1:29.296 (-3.21 s) | 22.6 / 19.1 |
 
 ## Faz 5: Minimum zaman (10 m dugum, 3 baslangic)
 | Pist | Min egrilik | Min zaman | Kazanc | Yayilim | Gercek cizgiye sapma | Sure |
 |------|------|------|------|------|------|------|
-| Monza | 1:20.926 | 1:18.388 | 2.54 s | 0.01 s | 1.18 -> 1.34 m | ~18 s |
-| Spa | 1:44.140 | 1:40.357 | 3.78 s | 0.02 s | 1.67 -> 1.41 m | ~23 s |
-| Suzuka | 1:28.328 | 1:24.907 | 3.42 s | 0.03 s | 2.60 -> 2.11 m | ~17 s |
-| Silverstone | 1:26.559 | 1:23.138 | 3.42 s | 0.02 s | 2.13 -> 1.93 m | ~19 s |
+| Monza | 1:20.400 | 1:18.019 | 2.38 s | 0.01 s | 1.18 -> 1.34 m | ~19 s |
+| Spa | 1:44.123 | 1:40.430 | 3.69 s | 0.05 s | 1.67 -> 1.42 m | ~26 s |
+| Suzuka | 1:28.175 | 1:24.828 | 3.35 s | 0.06 s | 2.60 -> 2.12 m | ~19 s |
+| Silverstone | 1:26.293 | 1:22.961 | 3.33 s | 0.01 s | 2.13 -> 1.94 m | ~20 s |
 
-_Toplam sure: 208 s_
+## Zaman farki: modelin en cok kazandigi / kaybettigi viraj bolumu (min-zaman cizgisi)
+Parantez icinde viraj minimum hizi: model / gercek.
+
+| Pist | Viraj bolumu | En cok kazandigi | En cok kaybettigi |
+|------|------|------|------|
+| Monza | 6 | V2 @ 2132 m: +0.87 s (145 / 111 km/h) | V4 @ 2808 m: -0.41 s (178 / 190 km/h) |
+| Spa | 7 | V7 @ 6775 m: +0.92 s (73 / 75 km/h) | V2 @ 2470 m: -0.47 s (139 / 175 km/h) |
+| Suzuka | 7 | V5 @ 2882 m: +0.80 s (64 / 77 km/h) | V1 @ 812 m: -0.24 s (154 / 178 km/h) |
+| Silverstone | 6 | V6 @ 5486 m: +1.03 s (123 / 106 km/h) | V2 @ 1968 m: -0.32 s (157 / 183 km/h) |
+| Budapest | 10 | V1 @ 616 m: +0.43 s (88 / 98 km/h) | V3 @ 1792 m: -0.41 s (206 / 249 km/h) |
+| Austin | 10 | V5 @ 2546 m: +0.82 s (69 / 80 km/h) | V9 @ 4984 m: -0.03 s (214 / 218 km/h) |
+
+_Toplam sure: 162 s_
