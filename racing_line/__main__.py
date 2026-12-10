@@ -22,6 +22,12 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--step", type=float, default=3.0, help="Nokta araligi [m]")
     p.add_argument("--vehicle-width", type=float, default=2.0, help="Arac genisligi [m]")
     p.add_argument("--safety-margin", type=float, default=0.5, help="Her iki yanda guvenlik payi [m]")
+    p.add_argument("--line", choices=["curvature", "time"], default="curvature",
+                   help="curvature: minimum egrilik (hizli); time: minimum tur suresi (~10-30 s)")
+    p.add_argument("--starts", type=int, default=1,
+                   help="Minimum-zaman icin baslangic sayisi (en iyisi secilir)")
+    p.add_argument("--knot-spacing", type=float, default=10.0,
+                   help="Minimum-zaman icin spline dugum araligi [m]")
     p.add_argument("--compare", action="store_true",
                    help="Gercek F1 siralama turuyla karsilastir ve araci kalibre et (OpenF1)")
     p.add_argument("--year", type=int, default=2025, help="Karsilastirma sezonu (--compare ile)")
@@ -57,8 +63,30 @@ def main(argv: list[str] | None = None) -> None:
     print("Hiz profili:  ", plot_speed(track, center_prof, race_prof,
                                        args.out / f"{track.name}_{args.vehicle}_speed.png"))
 
+    if args.line == "time":
+        line = min_time(track, line, vehicle, args)
+
     if args.compare:
         compare_with_real(track, line, vehicle, args.year, args.out)
+
+
+def min_time(track, mc_line, vehicle, args):
+    from .min_time import minimum_time_line
+
+    print("\nMinimum-zaman optimizasyonu (JAX gradyani, her 250 adimda ilerleme)...")
+    res = minimum_time_line(
+        track, vehicle, start=mc_line, vehicle_width=args.vehicle_width,
+        safety_margin=args.safety_margin, knot_spacing=args.knot_spacing, n_starts=args.starts,
+        callback=lambda i, t: print(f"  adim {i:4d}: en iyi {format_lap_time(t)}") if i % 250 == 0 else None)
+    if len(res.start_times) > 1:
+        print("Baslangiclarin sonuclari:", ", ".join(format_lap_time(t) for t in res.start_times))
+    print(f"Min egrilik {format_lap_time(res.start_lap_time)} -> min zaman {format_lap_time(res.lap_time)} "
+          f"(kazanc {res.start_lap_time - res.lap_time:.3f} s, {res.seconds:.0f} s)")
+    out = args.out / f"{track.name}_{args.vehicle}_mintime.png"
+    print("Min-zaman grafigi:", plot_speed(track, speed_profile(mc_line.points, vehicle),
+                                            speed_profile(res.line.points, vehicle), out,
+                                            labels=("Min egrilik", "Min zaman")))
+    return res.line
 
 
 def compare_with_real(track, line, vehicle, year: int, out: Path) -> None:

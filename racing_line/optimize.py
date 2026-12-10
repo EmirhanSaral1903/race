@@ -74,7 +74,7 @@ def _box_qp(P: sp.spmatrix, q: np.ndarray, lb: np.ndarray, ub: np.ndarray) -> np
     solver = osqp.OSQP()
     solver.setup(sp.triu(P * scale, format="csc"), q * scale,
                  sp.identity(len(q), format="csc"), lb, ub,
-                 verbose=False, eps_abs=1e-9, eps_rel=1e-9,
+                 verbose=False, eps_abs=1e-7, eps_rel=1e-7,  # polishing kesinligi saglar
                  max_iter=200_000, polishing=True)
     res = solver.solve(raise_error=False)
     if res.info.status not in ("solved", "solved inaccurate"):

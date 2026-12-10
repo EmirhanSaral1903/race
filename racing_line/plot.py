@@ -134,7 +134,8 @@ def _segment_times(p: SpeedProfile) -> np.ndarray:
     return 2.0 * ds / (p.v + np.roll(p.v, -1))
 
 
-def plot_speed(track: Track, center: SpeedProfile, race: SpeedProfile, out: Path) -> Path:
+def plot_speed(track: Track, center: SpeedProfile, race: SpeedProfile, out: Path,
+               labels: tuple[str, str] = ("Orta cizgi", "Yaris cizgisi")) -> Path:
     """Faz 3: hiz haritasi, hiz profili, zaman farki ve g-g diyagrami.
 
     Orta cizgi ve yaris cizgisi noktalari birebir eslestigi icin (ayni normal
@@ -161,13 +162,13 @@ def plot_speed(track: Track, center: SpeedProfile, race: SpeedProfile, out: Path
     gain = center.lap_time - race.lap_time
     ax_map.set_title(
         f"{track.name} - {vh.name}\n"
-        f"Yaris cizgisi {format_lap_time(race.lap_time)}   |   "
-        f"Orta cizgi {format_lap_time(center.lap_time)}   (kazanc {gain:.2f} s)"
+        f"{labels[1]} {format_lap_time(race.lap_time)}   |   "
+        f"{labels[0]} {format_lap_time(center.lap_time)}   (kazanc {gain:.2f} s)"
     )
     ax_map.legend(loc="upper left")
 
-    ax_v.plot(s, center.v * 3.6, color="0.6", lw=0.9, label="Orta cizgi")
-    ax_v.plot(s, race.v * 3.6, color="C3", lw=1.1, label="Yaris cizgisi")
+    ax_v.plot(s, center.v * 3.6, color="0.6", lw=0.9, label=labels[0])
+    ax_v.plot(s, race.v * 3.6, color="C3", lw=1.1, label=labels[1])
     ax_v.set_ylabel("hiz [km/h]")
     ax_v.legend(loc="lower right", fontsize=8)
     ax_v.grid(alpha=0.3)
@@ -176,7 +177,7 @@ def plot_speed(track: Track, center: SpeedProfile, race: SpeedProfile, out: Path
     delta = np.cumsum(_segment_times(center) - _segment_times(race))
     ax_dt.fill_between(s, 0, delta, color="C2", alpha=0.3)
     ax_dt.plot(s, delta, color="C2", lw=1.1)
-    ax_dt.set_ylabel("birikimli kazanc [s]")
+    ax_dt.set_ylabel(f"birikimli kazanc [s]\n{labels[1]} vs {labels[0]}")
     ax_dt.set_xlabel("orta cizgi boyunca mesafe [m]")
     ax_dt.grid(alpha=0.3)
 

@@ -9,3 +9,6 @@ data/
 
 # Uretilen ciktilar (ornekleri docs/images altinda)
 outputs/
+
+# Yerel arac ayarlari
+.claude/

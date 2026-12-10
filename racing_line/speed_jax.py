@@ -1,0 +1,128 @@
+"""Turevlenebilir tur suresi (JAX).
+
+speed.py'deki ileri-geri gecis yonteminin birebir aynisidir, ancak JAX ile
+yazildigi icin tur suresinin TUM cizgi noktalarina gore gradyani tek bir geri
+gecisle (reverse-mode otomatik turev) bulunur. Sonlu farkla her degisken icin
+ayri bir hiz profili hesaplamak gerekiyordu; burada maliyet degisken sayisindan
+bagimsizdir.
+
+Turevlenebilirlik notlari:
+- min(), |kappa| gibi islemler her yerde turevli degildir; JAX bu noktalarda
+  bir alt-gradyan verir, L-BFGS icin yeterlidir.
+- sqrt(0)'in turevi sonsuz oldugundan kokler kucuk bir taban degerle alinir.
+- Dongunun baslatildigi nokta (viraj limitinin en dusuk oldugu yer) bir
+  secimdir; gradyan bu secimden gecmez (stop_gradient).
+"""
+
+from __future__ import annotations
+
+from functools import partial
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+
+from .vehicle import G, RHO, Vehicle
+
+jax.config.update("jax_enable_x64", True)
+
+_EPS = 1e-9
+_BIG_SPEED = 1e3  # v_max = inf yerine kullanilan "sinirsiz" hiz [m/s]
+
+
+def _safe_sqrt(x):
+    return jnp.sqrt(jnp.maximum(x, _EPS))
+
+
+def _curvature(p):
+    a = p - jnp.roll(p, 1, axis=0)
+    b = jnp.roll(p, -1, axis=0) - p
+    c = jnp.roll(p, -1, axis=0) - jnp.roll(p, 1, axis=0)
+    cross = a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]
+    norm = lambda v: _safe_sqrt(jnp.sum(v * v, axis=1))  # noqa: E731
+    return 2.0 * cross / (norm(a) * norm(b) * norm(c))
+
+
+def _params(vh: Vehicle) -> tuple[float, ...]:
+    v_max = vh.v_max if np.isfinite(vh.v_max) else _BIG_SPEED
+    return (float(vh.mass), float(vh.mu), float(vh.power),
+            0.5 * RHO * float(vh.cl_a), 0.5 * RHO * float(vh.cd_a), float(v_max))
+
+
+@partial(jax.jit, static_argnums=())
+def _lap_time(points, params):
+    mass, mu, power, k_down, k_drag, v_max = params
+    n = points.shape[0]
+    kappa = _curvature(points)
+    ds = _safe_sqrt(jnp.sum((jnp.roll(points, -1, axis=0) - points) ** 2, axis=1))
+
+    # Viraj limiti (bastirma kuvveti dahil).
+    denom = jnp.abs(kappa) - mu * k_down / mass
+    v_lat = jnp.where(denom > 0, jnp.sqrt(mu * G / jnp.maximum(denom, _EPS)), v_max)
+    v_lat = jnp.minimum(v_lat, v_max)
+
+    def grip(v):
+        return mu * (G + k_down * v * v / mass)
+
+    def remaining(v, k):
+        total, lat = grip(v), v * v * jnp.abs(k)
+        return _safe_sqrt(total * total - lat * lat)
+
+    def accel(v, k):
+        engine = power / (mass * jnp.maximum(v, 1.0))
+        return jnp.minimum(remaining(v, k), engine) - k_drag * v * v / mass
+
+    def brake(v, k):
+        return remaining(v, k) + k_drag * v * v / mass
+
+    # En sinirlayici noktayi basa al (secim turevlenmez).
+    i0 = jax.lax.stop_gradient(jnp.argmin(v_lat))
+    k = jnp.roll(kappa, -i0)
+    d = jnp.roll(ds, -i0)
+    vl = jnp.roll(v_lat, -i0)
+    vl_next = jnp.roll(vl, -1)
+
+    # Ileri gecis: v[i] -> v[i+1]
+    def fwd(v, x):
+        k_i, d_i, lim = x
+        v_new = jnp.minimum(lim, _safe_sqrt(v * v + 2.0 * accel(v, k_i) * d_i))
+        return v_new, v_new
+
+    _, v_tail = jax.lax.scan(fwd, vl[0], (k, d, vl_next))
+    v = jnp.concatenate([vl[:1], v_tail])           # (n+1,)
+    v_start = jnp.minimum(v[0], v[n])
+    v = v.at[0].set(v_start).at[n].set(v_start)
+
+    # Geri gecis: v[i+1] -> v[i]
+    k_next = jnp.roll(k, -1)
+
+    def bwd(v_after, x):
+        v_fwd_i, k_n, d_i = x
+        v_i = jnp.minimum(v_fwd_i, _safe_sqrt(v_after * v_after + 2.0 * brake(v_after, k_n) * d_i))
+        return v_i, v_i
+
+    _, v_head = jax.lax.scan(bwd, v[n], (v[:n], k_next, d), reverse=True)
+    v_all = jnp.concatenate([v_head, v_head[:1]])   # (n+1,), dongu kapali
+    return jnp.sum(2.0 * d / (v_all[:-1] + v_all[1:]))
+
+
+def make_lap_time(center: np.ndarray, normals: np.ndarray, vehicle: Vehicle):
+    """alpha -> (tur suresi, gradyan) fonksiyonu dondurur (NumPy girdi/cikti)."""
+    c = jnp.asarray(center)
+    nrm = jnp.asarray(normals)
+    params = tuple(jnp.asarray(x) for x in _params(vehicle))
+
+    def t_of_alpha(alpha):
+        return _lap_time(c + alpha[:, None] * nrm, params)
+
+    vg = jax.jit(jax.value_and_grad(t_of_alpha))
+    f = jax.jit(t_of_alpha)
+
+    def value(alpha: np.ndarray) -> float:
+        return float(f(jnp.asarray(alpha)))
+
+    def value_and_grad(alpha: np.ndarray) -> tuple[float, np.ndarray]:
+        t, g = vg(jnp.asarray(alpha))
+        return float(t), np.asarray(g)
+
+    return value, value_and_grad
