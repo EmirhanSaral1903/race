@@ -74,7 +74,6 @@ def fit_team(cases: list[TeamCase], base: Vehicle | None = None, prior: float = 
     span = hi - lo
     z0 = np.clip((np.array([getattr(base, p) for p in FIT_PARAMS]) - lo) / span, 0, 1)
     fixed = _params(base)  # (mass, mu, power, k_down, k_drag, v_max, brake_ratio, traction)
-    from .vehicle import RHO
 
     fns = [make_speed_fn(c.points, c.drs) for c in cases]
     grids = [jnp.asarray(np.append(c.s_center, c.length)) for c in cases]
@@ -82,7 +81,7 @@ def fit_team(cases: list[TeamCase], base: Vehicle | None = None, prior: float = 
     def residuals(z):
         x = jnp.asarray(lo) + z * jnp.asarray(span)
         mu, cl_a, cd_a, power, drs_factor, traction = x
-        params = (fixed[0], mu, power, 0.5 * RHO * cl_a, 0.5 * RHO * cd_a, fixed[5], fixed[6], traction)
+        params = (fixed[0], mu, power, 0.5 * base.rho * cl_a, 0.5 * base.rho * cd_a, fixed[5], fixed[6], traction)
         out = []
         for f, g, c in zip(fns, grids, cases):
             v = f(params, drs_factor)

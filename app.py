@@ -10,6 +10,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+from racing_line.atmosphere import track_density, track_elevation
 from racing_line.f1_tracks import is_f1_track
 from racing_line.geometry import cumulative_distance
 from racing_line.optimize import minimum_curvature_line
@@ -218,9 +219,13 @@ compare = c_real.toggle("Gerçek tur", value=False, disabled=not has_real,
                         else "Bu pist için gerçek tur verisi yok")
 
 with c_set.popover("Ayarlar", icon=":material/tune:", width="stretch"):
-    use_drs = st.toggle("DRS bölgeleri", value=has_drs, disabled=not has_drs,
+    g1, g2 = st.columns(2)
+    use_drs = g1.toggle("DRS bölgeleri", value=has_drs, disabled=not has_drs,
                         help="2025 sıralama turlarından çıkarılan DRS bölgeleri" if has_drs
                         else "Bu pist için DRS verisi yok")
+    use_alt = g2.toggle("Rakım (hava yoğunluğu)", value=True,
+                        help=f"Pist ~{track_elevation(track_name):.0f} m: hava yoğunluğu deniz seviyesinin "
+                             f"%{track_density(track_name) / 1.225 * 100:.0f}'i. Bastırma ve direnç bununla orantılı.")
     st.markdown('<div class="panel-title">Araç</div>', unsafe_allow_html=True)
     k = preset_key
     a1, a2 = st.columns(2)
@@ -242,6 +247,8 @@ with c_set.popover("Ayarlar", icon=":material/tune:", width="stretch"):
 
 vehicle = preset.with_(mu=mu, power=power * 1e3, cl_a=cl_a, cd_a=cd_a, mass=float(mass),
                        drs_factor=drs_factor, traction=traction, brake_ratio=brake_ratio)
+if use_alt:
+    vehicle = vehicle.with_(rho=track_density(track_name))
 use_drs = use_drs and has_drs and vehicle.drs_factor < 1.0
 
 st.markdown(f"<style>:root {{ --accent: {accent}; }}</style>", unsafe_allow_html=True)
@@ -447,6 +454,111 @@ def delta_section() -> None:
         st.dataframe(corner_table(d), width="stretch", hide_index=True)
 
 
+def ghost_section() -> None:
+    """Hayalet tur: model araci ile rakibi (gercek pilot ya da orta cizgi) ayni anda kosturur."""
+    L = track.length
+    ds = np.linalg.norm(np.roll(line.points, -1, 0) - line.points, axis=1)
+    T_cum = np.concatenate([[0.0], np.cumsum(2 * ds / (race_prof.v + np.roll(race_prof.v, -1)))])
+    s_ext = np.append(s_c, L)
+    T = T_cum[-1]
+    xy_ext = np.vstack([line.points, line.points[:1]])
+
+    def xy_at(s):
+        s = np.mod(s, L)
+        return np.interp(s, s_ext, xy_ext[:, 0]), np.interp(s, s_ext, xy_ext[:, 1])
+
+    def model_s(t):  # t: tur basindan (rakibin baslangic noktasindan) gecen sure
+        return np.interp(np.mod(T0 + t, T), T_cum, s_ext)
+
+    if real is not None and real.t_win is not None:
+        name = f"{real.lap.driver.split()[-1].title()} (gerçek)"
+        t_end = real.lap.lap_time
+
+        def rival_s(t):
+            return np.interp(t, real.t_win, real.s_win)
+        s0 = float(np.mod(rival_s(0.0), L))
+    else:
+        name = "Orta çizgi"
+        ds_c = np.linalg.norm(np.roll(track.center, -1, 0) - track.center, axis=1)
+        Tc_cum = np.concatenate([[0.0], np.cumsum(2 * ds_c / (center_prof.v + np.roll(center_prof.v, -1)))])
+        t_end = Tc_cum[-1]
+
+        def rival_s(t):
+            return np.interp(t, Tc_cum, s_ext) + L * (t >= Tc_cum[-1])
+        s0 = 0.0
+    T0 = float(np.interp(s0, s_ext, T_cum))
+    t_max = max(T, t_end)
+    times = np.arange(0.0, t_max + 1.0, 1.0)
+
+    def frame_data(t):
+        sm = model_s(min(t, T)) if t < T else s0
+        sr = float(np.mod(rival_s(min(t, t_end)), L))
+        # Zaman farki: modelin rakibin bulundugu noktaya varis suresi - t (negatif: model onde).
+        gap = float(np.mod(np.interp(sr, s_ext, T_cum) - T0, T)) - min(t, t_end)
+        if t >= t_end:
+            gap = T - t_end
+        mx, my = xy_at(sm)
+        rx, ry = xy_at(sr)
+        return [go.Scatter(x=[rx], y=[ry]), go.Scatter(x=[mx], y=[my])], gap
+
+    left, right = closed(track.left_boundary), closed(track.right_boundary)
+    band = np.vstack([left, right[::-1], left[:1]])
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=band[:, 0], y=band[:, 1], fill="toself", fillcolor="#232835",
+                             line=dict(width=0), hoverinfo="skip", showlegend=False))
+    lp = closed(line.points)
+    fig.add_trace(go.Scatter(x=lp[:, 0], y=lp[:, 1], mode="lines", line=dict(color="#3A4152", width=1.5),
+                             hoverinfo="skip", showlegend=False))
+    (r0, m0), gap0 = frame_data(0.0)
+    fig.add_trace(go.Scatter(x=r0.x, y=r0.y, mode="markers", name=name,
+                             marker=dict(size=16, color="#fff", line=dict(color=BG, width=2))))
+    fig.add_trace(go.Scatter(x=m0.x, y=m0.y, mode="markers", name=f"Model · {format_lap_time(T)}",
+                             marker=dict(size=16, color=accent, line=dict(color=BG, width=2))))
+    # Sure ve fark yazisi da bir iz (metin): yeniden cizim gerektirmeden kare kare guncellenir.
+    allxy = np.vstack([left, right])
+    tx, ty = float(allxy[:, 0].min()), float(allxy[:, 1].max())
+
+    def label(t, gap):
+        if t == 0:
+            return "0.0 s · başlatmak için ▶"
+        return f"{t:.1f} s · model {'önde' if gap < 0 else 'geride'} {abs(gap):.2f} s"
+    fig.add_trace(go.Scatter(x=[tx], y=[ty], mode="text", text=[label(0, 0)], textposition="bottom right",
+                             textfont=dict(family="JetBrains Mono", size=16, color=TEXT),
+                             hoverinfo="skip", showlegend=False))
+    frames, steps = [], []
+    for t in times:
+        (r, m), gap = frame_data(float(t))
+        txt = go.Scatter(x=[tx], y=[ty], text=[label(t, gap)])
+        frames.append(go.Frame(data=[r, m, txt], traces=[2, 3, 4], name=f"{t:.1f}"))
+        steps.append(dict(method="animate", label=f"{t:.0f}" if t % 10 == 0 else "",
+                          args=[[f"{t:.1f}"], dict(mode="immediate", frame=dict(duration=0, redraw=False),
+                                                   transition=dict(duration=0))]))
+    fig.frames = frames
+
+    def play(ms):
+        return dict(method="animate", args=[None, dict(frame=dict(duration=ms, redraw=False), fromcurrent=True,
+                                                         transition=dict(duration=ms, easing="linear"), mode="immediate")])
+    fig.update_layout(
+        updatemenus=[dict(type="buttons", direction="right", x=0.0, y=-0.02, xanchor="left", yanchor="top",
+                          bgcolor=CARD, bordercolor=LINE, font=dict(color=TEXT), showactive=False,
+                          buttons=[dict(label="▶ 1×", **play(1000)), dict(label="▶ 5×", **play(200)),
+                                   dict(label="❚❚", method="animate",
+                                        args=[[None], dict(mode="immediate", frame=dict(duration=0, redraw=False))])])],
+        sliders=[dict(steps=steps, x=0.25, len=0.75, y=-0.02, yanchor="top", currentvalue=dict(visible=False),
+                      bgcolor=LINE, activebgcolor=accent, bordercolor=LINE, tickcolor=MUTED,
+                      font=dict(color=MUTED, size=10), pad=dict(t=0))])
+    fig.update_yaxes(scaleanchor="x", scaleratio=1, visible=False)
+    fig.update_xaxes(visible=False)
+    rival = name if real is not None else "orta çizgiden giden araç"
+    tip = "" if real is not None else " Gerçek pilotla yarıştırmak için üstteki <b>Gerçek tur</b> anahtarını açın."
+    st.markdown(f'<div class="note">Renkli nokta model, beyaz nokta {rival}. İkisi aynı anda başlar; başlık, '
+                f'modelin rakibin bulunduğu noktaya ne kadar önce ya da sonra vardığını gösterir.{tip}</div>',
+                unsafe_allow_html=True)
+    layout(fig, 640, margin=dict(l=0, r=0, t=40, b=70))
+    fig.update_layout(legend=dict(orientation="h", x=1.0, xanchor="right", y=1.05, bgcolor="rgba(0,0,0,0)"))
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+
+
 # --------------------------------------------------------------------------- #
 # Ana gorunum: solda pist, sagda tur karti
 # --------------------------------------------------------------------------- #
@@ -472,7 +584,8 @@ with col_card:
         rows.append(row(f"Gerçek · {real.lap.driver.split()[-1].title()} {real.lap.year}",
                         format_lap_time(real.lap.lap_time), f"{gap:+.2f}", "good" if abs(gap) < 1 else "bad"))
     specs = (spec("μ", f"{vehicle.mu:.2f}") + spec("Güç", f"{vehicle.power / 1e3:.0f} kW")
-             + spec("Kütle", f"{vehicle.mass:.0f} kg") + spec("ClA", f"{vehicle.cl_a:.2f}")
+             + spec("Rakım", f"{track_elevation(track_name):.0f} m")
+             + spec("ClA", f"{vehicle.cl_a:.2f}")
              + spec("CdA", f"{vehicle.cd_a:.2f}") + spec("DRS", "açık" if drs is not None else "kapalı"))
     st.markdown(f"""
 <div class="lap">
@@ -493,7 +606,10 @@ with col_map, st.container(key="mapcard"):
     st.plotly_chart(track_map(560), width="stretch", config={"displaylogo": False})
 
 st.write("")
-tab_tel, tab_teams, tab_delta, tab_about = st.tabs(["Telemetri", "Takımlar", "Zaman farkı", "Yöntem"])
+tab_ghost, tab_tel, tab_teams, tab_delta, tab_about = st.tabs(
+    ["Hayalet tur", "Telemetri", "Takımlar", "Zaman farkı", "Yöntem"])
+with tab_ghost:
+    ghost_section()
 with tab_tel:
     st.plotly_chart(telemetry_chart(), width="stretch")
 with tab_teams:

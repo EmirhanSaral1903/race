@@ -24,7 +24,7 @@ import numpy as np
 
 from .geometry import curvature_window
 from .speed import CURVATURE_BASELINE
-from .vehicle import G, RHO, Vehicle
+from .vehicle import G, Vehicle
 
 jax.config.update("jax_enable_x64", True)
 
@@ -49,7 +49,7 @@ def _curvature(p, k: int):
 def _params(vh: Vehicle) -> tuple[float, ...]:
     v_max = vh.v_max if np.isfinite(vh.v_max) else _BIG_SPEED
     return (float(vh.mass), float(vh.mu), float(vh.power),
-            0.5 * RHO * float(vh.cl_a), 0.5 * RHO * float(vh.cd_a), float(v_max),
+            0.5 * float(vh.rho) * float(vh.cl_a), 0.5 * float(vh.rho) * float(vh.cd_a), float(v_max),
             float(vh.brake_ratio), float(vh.traction))
 
 

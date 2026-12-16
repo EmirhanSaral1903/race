@@ -39,12 +39,15 @@ class Vehicle:
     # Cekis: hizlanmada kullanilabilen boylamsal tutus orani. Yalnizca arka
     # tekerlekler iter; agirlik dagilimi ve aero dengesiyle ~0.5-0.7 beklenir.
     traction: float = 1.0
+    # Hava yogunlugu [kg/m^3]: bastirma ve direnc bununla orantilidir. Deniz
+    # seviyesi varsayilan; yuksek pistler icin atmosphere.track_density.
+    rho: float = RHO
 
     def downforce(self, v):
-        return 0.5 * RHO * self.cl_a * v**2
+        return 0.5 * self.rho * self.cl_a * v**2
 
     def drag(self, v):
-        return 0.5 * RHO * self.cd_a * v**2
+        return 0.5 * self.rho * self.cd_a * v**2
 
     def grip(self, v):
         """Hiz v'de lastiklerin saglayabilecegi azami toplam ivme [m/s^2]."""

@@ -40,7 +40,7 @@ from .geometry import curvature, curvature_window, segment_lengths
 # duyarliydi. Cember uzerinde sonuc tabandan bagimsiz oldugundan viraj
 # yaricaplari bozulmaz.
 CURVATURE_BASELINE = 9.0  # [m]
-from .vehicle import G, RHO, Vehicle
+from .vehicle import G, Vehicle
 
 
 @dataclass
@@ -61,7 +61,7 @@ class SpeedProfile:
 
 def cornering_limit(kappa: np.ndarray, vehicle: Vehicle) -> np.ndarray:
     """Yalnizca yanal tutusa gore her noktadaki azami hiz [m/s]."""
-    k_aero = 0.5 * RHO * vehicle.cl_a / vehicle.mass
+    k_aero = 0.5 * vehicle.rho * vehicle.cl_a / vehicle.mass
     denom = np.abs(kappa) - vehicle.mu * k_aero
     with np.errstate(divide="ignore"):
         v = np.where(denom > 0, np.sqrt(vehicle.mu * G / np.maximum(denom, 1e-300)), np.inf)

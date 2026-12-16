@@ -41,6 +41,7 @@ Tarayıcıda `http://localhost:8501` açılır (**APEX** arayüzü). Bütün se�
 - **Araç seçimi:** 2023–2025 sezonlarının bütün F1 takımları (aşağıda "Takım araçları") veya genel profiller. Bütün parametreler kaydırıcılarla değiştirilebilir (örneğin yağmur için μ'yü düşürmek).
 - **Pist seçimi:** 2025 takviminin 24 pisti (gerçek konum verisinden üretildi, aşağıda) ve TUMFTM klasikleri.
 - **Pist:** DRS bölgeleri işaretli, hıza göre renklenmiş yarış çizgisi; yakınlaştırılabilir.
+- **Hayalet tur:** model aracı ile gerçek pilot (ya da orta çizgiden giden araç) aynı anda koşar. Üstte süre ve aradaki fark kare kare güncellenir, 1× ya da 5× hızda oynatılabilir.
 - **Telemetri:** hız profili ve pist içindeki konum, gerçek turla üst üste.
 - **Takımlar:** seçili sezonun bütün araçları aynı pistte; modelin ve gerçek sıralamanın en hızlıya farkı.
 - **Zaman farkı:** modelin gerçek turdan nerede kazanıp kaybettiği, viraj viraj.
@@ -393,6 +394,12 @@ Sonuçlar ([docs/f1_tracks.md](docs/f1_tracks.md)). Model sütunu `f1_2025` ile 
 
 Kuru seanslarda model − gerçek farkının medyanı **-1.6 s**. 14/23 pistte fark 2.5 s'den küçük. En büyük sapmalar açıklanabilir. **Mexico City** (−5 s): 2240 m rakımda hava %22 daha ince, model bunu bilmiyor (daha az bastırma, direnç ve motor gücü olmalı). **Monako ve Singapur** (−6 / −5 s): sokak pistlerinde tümsekler, duvarlar ve nominal genişlik modele girmiyor. **Sakhir** (−4.5 s): TUMFTM pistinde de görülen sistematik sapma. **Bakü** (−4 s): sıralama ıslak olduğu için gerçek süre 3. antrenmandan. **Las Vegas:** 2025'te bütün seanslar ıslaktı. Geometri ıslak sıralama turlarından çıkarıldı, DRS bölgesi yok, gerçek süre de ıslak tur.
 
+### Rakım ve hava yoğunluğu
+
+Bastırma kuvveti ve hava direnci hava yoğunluğuyla orantılıdır ([atmosphere.py](racing_line/atmosphere.py)). Yoğunluk, pist rakımından standart atmosferle hesaplanır: ρ(h) = 1.225·(1 − 2.256·10⁻⁵·h)^4.256. Mexico City (2240 m) deniz seviyesinin %80'i, Interlagos (760 m) %93'ü, Spa (420 m) %96'sı. Uygulamada **Ayarlar → Rakım** ile açılıp kapanır (varsayılan açık). Motor gücü değiştirilmez, çünkü turbo ince havayı büyük ölçüde telafi eder. Sıcaklık etkisi yok sayılır.
+
+**Sonuç beklenenden küçük.** 23 kuru pistte model ile gerçek tur arasındaki ortalama mutlak fark 2.25 s'den 2.23 s'ye iniyor. Mexico City'de sapma yalnızca −5.08 s'den −4.78 s'ye düşüyor. İnce hava virajlarda bastırmayı azaltıp aracı yavaşlatıyor, düzlükte ise direnci azaltıp hızlandırıyor. Bu iki etki büyük ölçüde birbirini götürüyor. Yani Mexico'daki sapmanın çoğu rakımdan değil, başka etkilerden geliyor (düşük tutuşlu zemin, stadyum bölümünün yavaş virajları, motorun ince havadaki gerçek güç kaybı).
+
 ### Performans notu
 
 Minimum eğrilik çözümünde OSQP toleransı 1e-9'dan 1e-7'ye gevşetildi. Sonuç birebir aynı (polishing adımı kesinliği sağlıyor), süre ise Monza'da 17.6 s'den 2.8 s'ye indi.
@@ -416,6 +423,7 @@ racing_line/
   drs_data.py   # 2025 DRS bölgeleri (scripts/make_drs_zones.py üretir)
   teams.py      # takım-sezon araç kalibrasyonu (JAX)
   team_data.py  # 30 takım-sezon profili (scripts/calibrate_teams.py üretir)
+  atmosphere.py # pist rakımı ve hava yoğunluğu
   plot.py       # grafikler
   __main__.py   # komut satırı arayüzü
 app.py          # APEX: Streamlit web arayüzü
