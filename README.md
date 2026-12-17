@@ -446,3 +446,7 @@ README'deki sonuçları yeniden üretmek için (internet gerekir, ~3 dk; `--offl
 ```powershell
 python scripts/reproduce.py
 ```
+
+## Lisans
+
+Kod [MIT](LICENSE) lisansıyla dağıtılır. Üçüncü taraf veri, görsel ve kütüphaneler kendi lisanslarına tabidir.
