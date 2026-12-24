@@ -5,22 +5,22 @@ Baku, Singapur, Imola, Katar, ...) yoktur ve bazilarinin duzeni degismistir.
 Burada pist geometrisi, bir siralama seansindaki BUTUN pilotlarin hizli
 turlarinin konumlarindan cikarilir:
 
-1) Referans cizgi: seansin en hizli turu (periyodik spline).
-2) Butun hizli turlarin (en iyi turun %107'si icindeki turlar) konumlari bu
-   cizgiye izdusurulur: her nokta icin (s, yanal kayma).
-3) Pist boyunca kisa pencerelerde yanal kaymanin alt/ust yuzdelikleri, araclarin
-   KULLANDIGI genisligi verir (sutuculer virajlarda pistin bir kenarindan
-   digerine gecer). Buna yarim arac genisligi eklenerek pist kenarlari bulunur;
-   orta cizgi iki kenarin ortasidir.
-4) DRS bolgeleri, en hizli turlarin arac verisinden (drs >= 10) cikarilir.
+1) Konumlar temizlenir (tekrarlar, tekil sicramalar, veri bosluklari).
+2) Butun hizli turlarin (en iyi turun %107'si icindekiler) noktalari bir
+   referans tura izdusurulur; pencerelerde yanal kaymanin medyani, pilotlarin
+   ortalama yaris cizgisini verir. Cizgi hiza bagli genislikte yumusatilir.
+3) Pilotlar neredeyse ayni cizgiyi izledigi icin konumlar pistin KENARLARINI
+   vermez. Genislik disaridan alinir (TUMFTM medyani ya da nominal, TRACK_WIDTH).
+4) Orta cizgi ters minimum-egrilikle bulunur: minimum-egrilik cizgisi, pilotlarin
+   ortalama cizgisine oturan pist (inverse_center).
+5) DRS bolgeleri, en hizli turlarin arac verisinden (drs >= 10) cikarilir.
 
 Sonuc, racing_line/f1_track_data/<pist>.csv dosyalarina yazilir (x, y, sag ve sol
 genislik, DRS) ve uygulama internet olmadan kullanir. Koordinatlar OpenF1 ile
 ayni eksen takimindadir (metre), bu yuzden gercek turlar dogrudan ustune oturur.
 
-Sinirlama: kenarlar, pilotlarin gercekten kullandigi alandan tahmin edilir.
-Hic kimsenin kullanmadigi asfalt (orn. genis kacis alanlari) pist sayilmaz; bu
-da bir yaris icin dogru sinirdir.
+Sinirlama: genislik pist boyunca sabit ve kismen nominaldir; kerbler ve kacis
+alanlari yoktur.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ from pathlib import Path
 
 import numpy as np
 from scipy.interpolate import splev, splprep
-from scipy.ndimage import gaussian_filter1d, minimum_filter1d
+from scipy.ndimage import gaussian_filter1d, median_filter, minimum_filter1d
 
 from .geometry import cumulative_distance
 from .track import Track, resample
@@ -164,7 +164,6 @@ def _lap_points(loc: list[dict], t0: datetime, dur: float) -> np.ndarray:
     keep[[0, -1]] = True
     # Veri boslugu (orn. Miami'de kopru alti): konum donar ya da hic gelmez,
     # sonra "ziplar". Boslugun iki ucundaki noktalar da hatalidir, atilir.
-    from scipy.ndimage import median_filter
     dt = np.diff(a[:, 2])
     # Zaman damgalari titrek oldugundan sicrama, hizla degil ardisik noktalar
     # arasi MESAFEyle (cevresindeki tipik araligin JUMP kati) olculur.
@@ -204,6 +203,23 @@ def _adaptive_smooth(y: np.ndarray, sigma: np.ndarray) -> np.ndarray:
     return out
 
 
+def _smooth_keep_shape(y: np.ndarray, sigma: np.ndarray) -> np.ndarray:
+    """Virajlari icine cekmeyen yumusatma ("twicing"): S(y) + S(y - S(y)).
+
+    Tek gauss gecisi R yaricapli viraji ~sigma^2 / 2R kadar icine ceker (R = 20 m,
+    sigma = 10 m'de ~2.4 m) ve pisti %0.5-2.5 kisaltir. Suzgecin aldigi kisim
+    yeniden suzulup geri eklenince bu sapma ikinci mertebeye iner.
+    """
+    first = _adaptive_smooth(y, sigma)
+    return first + _adaptive_smooth(y - first, sigma)
+
+
+def _max_gap(lap: np.ndarray) -> float:
+    """Kapatilmis turdaki en buyuk nokta araligi [m]; son -> ilk nokta (kapanis) dahil."""
+    p = _close_lap(lap)[:, :2]
+    return float(np.max(np.linalg.norm(np.roll(p, -1, axis=0) - p, axis=1)))
+
+
 def _session(year: int, circuit: str, name: str) -> int | None:
     from .telemetry import _get
     ss = [x for x in _get("sessions", {"year": year, "session_name": name}) if x["circuit_short_name"] == circuit]
@@ -228,13 +244,14 @@ def inverse_center(observed: np.ndarray, width: float, iterations: int = 15, rel
                    step: float = 5.0, sigma: np.ndarray | None = None) -> tuple[np.ndarray, float]:
     """Gozlenen yaris cizgisini ureten orta cizgiyi bulur (ters minimum-egrilik).
 
-    c_{k+1} = c_k + relax * (gozlenen - mincurv(c_k, W)) : orta cizgi, onun
-    minimum-egrilik cizgisi gercek cizgiye oturana kadar kaydirilir. Donus:
-    (orta cizgi, son RMS fark [m]).
+    Orta cizgi = gozlenen + d(s) * normal. d, bu pistin minimum-egrilik cizgisi
+    gozlenen cizgiye oturana kadar guncellenir:
+        d <- S(d + relax * (gozlenen - mincurv(gozlenen + d, W)))
+    Donus: (orta cizgi, son RMS fark [m]).
 
     sigma: gozlenen cizginin noktalarinda yumusatma genisligi [nokta]. Cizginin
     kenara degmedigi serbest bolgelerde orta cizgiyi geri ceken bir kuvvet
-    yoktur; orada salinmasin diye orta cizgi her adimda bununla yumusatilir.
+    yoktur; orada salinmasin diye d her adimda bununla yumusatilir.
     """
     from .optimize import minimum_curvature_line
     # Orta cizgi = gozlenen cizgi + yanal kayma d(s). Yalnizca d guncellenir ve
@@ -297,10 +314,8 @@ def build_f1_track(key: str, year: int = 2025, sessions: tuple[str, ...] = SESSI
     # (seyrek ornekli tek turun spline'i hizli viraj gecislerinde sapabiliyor).
     # Referans: verisinde buyuk bosluk olmayan en hizli tur (bosluklu turun
     # spline'i orada kose keser ve diger turlarin izdusumu bozulur).
-    def max_gap(p):
-        return float(np.max(np.linalg.norm(np.diff(p[:, :2], axis=0), axis=1)))
-    clean = [p for _, p in lap_pts if max_gap(_close_lap(p)) < MAX_REF_GAP]
-    ref_lap = clean[0] if clean else min((p for _, p in lap_pts), key=max_gap)
+    clean = [p for _, p in lap_pts if _max_gap(p) < MAX_REF_GAP]
+    ref_lap = clean[0] if clean else min((p for _, p in lap_pts), key=_max_gap)
     ref = _periodic_line(_close_lap(ref_lap)[:, :2], step, smoothing=REF_S)
     allv = np.vstack([p for _, p in lap_pts])
     allp, speed = allv[:, :2], allv[:, 2]
@@ -327,7 +342,6 @@ def build_f1_track(key: str, year: int = 2025, sessions: tuple[str, ...] = SESSI
         # (seyrek konum ornekleri yuksek hizda sahte kirilmalar uretiyor).
         # Verisiz pencere: nokta sayisi, cevresindeki (+-100 m) tipik sayinin
         # MIN_SHARE katindan az (yogunluk hizla degistigi icin yerel olcut).
-        from scipy.ndimage import median_filter
         valid = cnt >= np.maximum(MIN_SHARE * median_filter(cnt, int(200 / step) | 1, mode="wrap"), 3)
         if not valid.all():  # verisiz pencereler: komsu gecerli pencerelerden aradegerleme
             mid[~valid] = np.interp(s_ref[~valid], s_ref[valid], mid[valid], period=L)
@@ -343,8 +357,8 @@ def build_f1_track(key: str, year: int = 2025, sessions: tuple[str, ...] = SESSI
                     s_ref / L, minimum_filter1d(gaussian_filter1d(vel, 10.0 / step, mode="wrap"),
                                                 int(2 * SMOOTH_SPAN / step) + 1, mode="wrap"))
     sig = np.maximum(MID_SIGMA, SMOOTH_TIME * vel) / step
-    observed = _periodic_line(np.column_stack([_adaptive_smooth(ref[:, 0], sig),
-                                               _adaptive_smooth(ref[:, 1], sig)]), step, smoothing=SPLINE_S)
+    observed = _periodic_line(np.column_stack([_smooth_keep_shape(ref[:, 0], sig),
+                                               _smooth_keep_shape(ref[:, 1], sig)]), step, smoothing=SPLINE_S)
     sig = np.interp(cumulative_distance(observed) / _offset_track(observed, 1.0).length,
                     cumulative_distance(ref) / _offset_track(ref, 1.0).length, sig)
 

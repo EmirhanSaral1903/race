@@ -1,7 +1,7 @@
 """Pist rakimi ve hava yogunlugu.
 
 Bastirma kuvveti ve hava direnci hava yogunluguyla (rho) orantilidir. Deniz
-seviyesinde rho = 1.225 kg/m^3; Mexico City'de (2240 m) ~%22 daha dusuktur:
+seviyesinde rho = 1.225 kg/m^3; Mexico City'de (2240 m) ~%20 daha dusuktur:
 araclar en yuksek bastirma ayariyla bile Monaco'dakinden az bastirma uretir,
 ama duzluklerde daha az direncle karsilasir.
 

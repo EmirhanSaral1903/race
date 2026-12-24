@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from .optimize import minimum_curvature_line
+from .atmosphere import track_density, track_elevation
+from .default_lines import racing_line
 from .plot import plot_comparison, plot_delta, plot_racing_line, plot_speed, plot_track, summary
 from .speed import format_lap_time, speed_profile
 from .track import all_tracks, drs_mask, load_track
@@ -36,6 +37,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--year", type=int, default=2025, help="Karsilastirma sezonu (--compare ile)")
     p.add_argument("--no-drs", action="store_true",
                    help="DRS bolgelerini yok say (varsayilan: 2025 DRS bolgeleri, veri varsa)")
+    p.add_argument("--no-altitude", action="store_true",
+                   help="Rakimi yok say (varsayilan: hava yogunlugu pist rakimindan)")
     p.add_argument("--out", type=Path, default=Path("outputs"))
     args = p.parse_args(argv)
 
@@ -51,6 +54,10 @@ def main(argv: list[str] | None = None) -> None:
     if overrides:
         vehicle = vehicle.with_(**overrides)
 
+    if not args.no_altitude:
+        vehicle = vehicle.with_(rho=track_density(args.track))
+        print(f"Rakim: ~{track_elevation(args.track):.0f} m, hava yogunlugu {vehicle.rho:.3f} kg/m3")
+
     track = load_track(args.track, step=args.step)
     print(f"{track.name}: {track.length:.0f} m, {track.n_points} nokta")
     print("Pist cizimi:", plot_track(track, args.out / f"{track.name}_track.png"))
@@ -59,7 +66,7 @@ def main(argv: list[str] | None = None) -> None:
     if drs is not None and vehicle.drs_factor < 1.0:
         print(f"DRS: pistin %{drs.mean() * 100:.0f}'inde acik, direnc x{vehicle.drs_factor:.2f}")
 
-    line = minimum_curvature_line(track, args.vehicle_width, args.safety_margin)
+    line = racing_line(track, args.vehicle_width, args.safety_margin)
     center_prof = speed_profile(track.center, vehicle, drs=drs)
     race_prof = speed_profile(line.points, vehicle, drs=drs)
 

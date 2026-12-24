@@ -9,8 +9,8 @@ Arac tek bir nokta olarak modellenir. Hesaba katilan kuvvetler:
 - Motor gucu: itis kuvveti en fazla P / v -> yuksek hizda hizlanmayi sinirlar
 
 Lastik yuk hassasiyeti, agirlik transferi, vites ve frenleme dengesi gibi
-etkiler yok sayilir. Hazir profillerdeki degerler YAKLASIKTIR; Faz 4'te gercek
-telemetriyle karsilastirilip ayarlanacak.
+etkiler yok sayilir. `f1`, `gt3` ve `road` profilleri YAKLASIKTIR;
+`f1_2025` ve takim araclari gercek telemetriye kalibre edilmistir.
 """
 
 from __future__ import annotations

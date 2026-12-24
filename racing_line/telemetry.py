@@ -231,7 +231,8 @@ def align_to_track(xy_raw: np.ndarray, track: Track, scale: float = OPENF1_UNIT,
             moved = scale * xy_raw @ R.T + t
             rms = float(np.sqrt(np.mean(tree.query(moved)[0] ** 2)))
             if best is None or rms < best.rms:
-                coverage = float(np.mean(cKDTree(moved).query(track.center)[0] < 15.0))
+                # Ornekler hizli bolumlerde >25 m aralikli: noktalara degil, aralarindaki cizgiye uzaklik.
+                coverage = float(np.mean(cKDTree(_densify(moved, 2.0)).query(track.center)[0] < 15.0))
                 best = Alignment(scale, R, t, rms, coverage)
     return best
 

@@ -11,9 +11,9 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from racing_line.atmosphere import track_density, track_elevation
+from racing_line.default_lines import racing_line
 from racing_line.f1_tracks import is_f1_track
 from racing_line.geometry import cumulative_distance
-from racing_line.optimize import minimum_curvature_line
 from racing_line.speed import format_lap_time, speed_profile
 from racing_line.teams import team_cars, team_vehicle
 from racing_line.telemetry import OPENF1_CIRCUITS
@@ -58,8 +58,19 @@ header[data-testid="stHeader"] {{ background: transparent; height: 0; }}
 div[data-baseweb="select"] > div {{ background: {CARD}; border-color: {LINE}; border-radius: 10px; }}
 [data-testid="stPopover"] button, .stButton button {{ background: {CARD}; border: 1px solid {LINE};
   border-radius: 10px; height: 40px; }}
+.st-key-controls [data-testid="stWidgetLabel"] {{ min-height: 0; height: 24px; }}
+.st-key-controls [data-testid="stButtonGroup"] [role="radiogroup"] button {{ height: 40px; }}
+/* Acik anahtar: birincil renk acik gri oldugundan topuz koyu olmali */
+[data-testid="stCheckbox"] label[data-selected="true"] > div:first-of-type > div {{ background: {BG}; }}
 .st-key-controls [data-testid="stCheckbox"] {{ height: 40px; display: flex; align-items: center; }}
 [data-testid="stPopoverBody"] {{ min-width: 560px; }}
+@media (max-width: 760px) {{
+  .block-container {{ padding: 1rem 0.9rem 2rem; }}
+  .top {{ flex-wrap: wrap; gap: 4px 12px; }}
+  .tagline {{ order: 3; width: 100%; }}
+  .lap .time {{ font-size: 2.5rem; }}
+  [data-testid="stPopoverBody"] {{ min-width: 0; }}
+}}
 hr.sep {{ border: none; border-top: 1px solid {LINE}; margin: 10px 0 22px; }}
 
 /* Pist karti */
@@ -85,7 +96,7 @@ hr.sep {{ border: none; border-top: 1px solid {LINE}; margin: 10px 0 22px; }}
 .specs {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: {LINE};
   border-radius: 12px; overflow: hidden; margin: 16px 0 14px; }}
 .spec {{ background: {CARD}; padding: 10px 12px; }}
-.spec .k {{ color: {MUTED}; font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.1em; }}
+.spec .k {{ color: {MUTED}; font-size: 0.72rem; letter-spacing: 0.04em; }}
 .spec .v {{ color: {TEXT}; font-family: 'JetBrains Mono', monospace; font-size: 0.92rem; margin-top: 2px; }}
 .hint {{ color: {MUTED}; font-size: 0.8rem; line-height: 1.45; }}
 .panel-title {{ font-size: 0.7rem; color: {MUTED}; text-transform: uppercase; letter-spacing: 0.12em;
@@ -130,12 +141,12 @@ def get_track(name: str):
     return load_track(name)
 
 
-@st.cache_data(show_spinner="Yarış çizgisi hesaplanıyor...")
+@st.cache_data(show_spinner="Yarış çizgisi hesaplanıyor...", max_entries=100)
 def get_min_curvature(name: str, width: float, margin: float):
-    return minimum_curvature_line(get_track(name), width, margin)
+    return racing_line(get_track(name), width, margin)
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, max_entries=100)
 def get_min_time(name: str, width: float, margin: float, vehicle: Vehicle, knot_spacing: float,
                  use_drs: bool, _progress=None):
     from racing_line.min_time import minimum_time_line
@@ -147,7 +158,7 @@ def get_min_time(name: str, width: float, margin: float, vehicle: Vehicle, knot_
                              drs=drs_mask(track) if use_drs else None)
 
 
-@st.cache_data(show_spinner="Gerçek tur indiriliyor...")
+@st.cache_data(show_spinner="Gerçek tur indiriliyor...", max_entries=100)
 def get_real_lap(name: str, year: int, team: str | None):
     from racing_line.compare import map_real_lap
     from racing_line.telemetry import fetch_fastest_lap
@@ -249,7 +260,8 @@ vehicle = preset.with_(mu=mu, power=power * 1e3, cl_a=cl_a, cd_a=cd_a, mass=floa
                        drs_factor=drs_factor, traction=traction, brake_ratio=brake_ratio)
 if use_alt:
     vehicle = vehicle.with_(rho=track_density(track_name))
-use_drs = use_drs and has_drs and vehicle.drs_factor < 1.0
+drs_on = use_drs and has_drs  # Takimlar sekmesi: kaydiricidaki carpandan bagimsiz
+use_drs = drs_on and vehicle.drs_factor < 1.0
 
 st.markdown(f"<style>:root {{ --accent: {accent}; }}</style>", unsafe_allow_html=True)
 
@@ -283,7 +295,8 @@ if compare:
     try:
         real = get_real_lap(track_name, season, team)
     except Exception as e:  # ag hatasi, seans yok vb.
-        real_error = str(e)
+        real_error = ("OpenF1'de bu seansın tur verisi yok." if getattr(e, "code", None) == 404
+                      else f"{type(e).__name__}: {e}")
 
 st.markdown('<hr class="sep">', unsafe_allow_html=True)
 
@@ -377,10 +390,10 @@ def teams_section() -> None:
     st.markdown(f'<div class="note">{season} sezonunun bütün araçları, {track_label(track_name)} pistinde aynı '
                 f'çizgi üzerinde ({line_kind.lower()}). Çubuk: modelde en hızlıya fark. ◆: gerçek sıralamada en '
                 'hızlı takıma fark (bu pistte kuru seans varsa).</div>', unsafe_allow_html=True)
-    mask = drs_mask(track) if has_drs else None
+    mask = drs_mask(track) if drs_on else None
     rows = []
     for r in recs:
-        vh = team_vehicle(season, r["team"])
+        vh = team_vehicle(season, r["team"]).with_(rho=vehicle.rho)
         t = speed_profile(line.points, vh, drs=mask).lap_time
         rows.append((r, t, r["laps"].get(base_track, {}).get("real")))
     rows.sort(key=lambda x: x[1])
@@ -515,20 +528,20 @@ def ghost_section() -> None:
     fig.add_trace(go.Scatter(x=m0.x, y=m0.y, mode="markers", name=f"Model · {format_lap_time(T)}",
                              marker=dict(size=16, color=accent, line=dict(color=BG, width=2))))
     # Sure ve fark yazisi da bir iz (metin): yeniden cizim gerektirmeden kare kare guncellenir.
-    allxy = np.vstack([left, right])
-    tx, ty = float(allxy[:, 0].min()), float(allxy[:, 1].max())
+    # Kendi (0-1 aralikli, ustte duran) eksenlerinde: her pist ve ekranda sol ust kosede kalir.
 
     def label(t, gap):
         if t == 0:
             return "0.0 s · başlatmak için ▶"
         return f"{t:.1f} s · model {'önde' if gap < 0 else 'geride'} {abs(gap):.2f} s"
-    fig.add_trace(go.Scatter(x=[tx], y=[ty], mode="text", text=[label(0, 0)], textposition="bottom right",
-                             textfont=dict(family="JetBrains Mono", size=16, color=TEXT),
+    fig.add_trace(go.Scatter(x=[0], y=[1], xaxis="x2", yaxis="y2", mode="text", text=[label(0, 0)],
+                             textposition="bottom right", cliponaxis=False,
+                             textfont=dict(family="JetBrains Mono", size=15, color=TEXT),
                              hoverinfo="skip", showlegend=False))
     frames, steps = [], []
     for t in times:
         (r, m), gap = frame_data(float(t))
-        txt = go.Scatter(x=[tx], y=[ty], text=[label(t, gap)])
+        txt = go.Scatter(x=[0], y=[1], xaxis="x2", yaxis="y2", text=[label(t, gap)])
         frames.append(go.Frame(data=[r, m, txt], traces=[2, 3, 4], name=f"{t:.1f}"))
         steps.append(dict(method="animate", label=f"{t:.0f}" if t % 10 == 0 else "",
                           args=[[f"{t:.1f}"], dict(mode="immediate", frame=dict(duration=0, redraw=False),
@@ -544,17 +557,20 @@ def ghost_section() -> None:
                           buttons=[dict(label="▶ 1×", **play(1000)), dict(label="▶ 5×", **play(200)),
                                    dict(label="❚❚", method="animate",
                                         args=[[None], dict(mode="immediate", frame=dict(duration=0, redraw=False))])])],
-        sliders=[dict(steps=steps, x=0.25, len=0.75, y=-0.02, yanchor="top", currentvalue=dict(visible=False),
+        sliders=[dict(steps=steps, x=0, len=1, y=-0.02, yanchor="top", currentvalue=dict(visible=False),
                       bgcolor=LINE, activebgcolor=accent, bordercolor=LINE, tickcolor=MUTED,
-                      font=dict(color=MUTED, size=10), pad=dict(t=0))])
-    fig.update_yaxes(scaleanchor="x", scaleratio=1, visible=False)
+                      font=dict(color=MUTED, size=10), pad=dict(t=48))])
     fig.update_xaxes(visible=False)
+    fig.update_yaxes(visible=False)
+    fig.update_layout(yaxis=dict(scaleanchor="x", scaleratio=1),
+                      xaxis2=dict(overlaying="x", range=[0, 1], fixedrange=True, visible=False),
+                      yaxis2=dict(overlaying="y", range=[0, 1], fixedrange=True, visible=False))
     rival = name if real is not None else "orta çizgiden giden araç"
     tip = "" if real is not None else " Gerçek pilotla yarıştırmak için üstteki <b>Gerçek tur</b> anahtarını açın."
     st.markdown(f'<div class="note">Renkli nokta model, beyaz nokta {rival}. İkisi aynı anda başlar; başlık, '
                 f'modelin rakibin bulunduğu noktaya ne kadar önce ya da sonra vardığını gösterir.{tip}</div>',
                 unsafe_allow_html=True)
-    layout(fig, 640, margin=dict(l=0, r=0, t=40, b=70))
+    layout(fig, 680, margin=dict(l=0, r=0, t=40, b=110))
     fig.update_layout(legend=dict(orientation="h", x=1.0, xanchor="right", y=1.05, bgcolor="rgba(0,0,0,0)"))
     st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 
@@ -628,7 +644,7 @@ gerçek eğrilik üzerinde Gauss-Newton).
 gradyanı JAX ile kesin olarak hesaplanır; uzun düzlüklerden önceki virajlarda çıkış hızı için giriş feda edilir.
 
 **Araç modeli:** Nokta kütle; sürtünme elipsi, arkadan çekiş sınırı, aerodinamik bastırma ve sürükleme,
-motor gücü, DRS bölgelerinde direnç azalması. Hız profili ileri-geri geçiş yöntemiyle bulunur.
+motor gücü, DRS bölgelerinde direnç azalması, pist rakımına göre hava yoğunluğu. Hız profili ileri-geri geçiş yöntemiyle bulunur.
 
 **Takım araçları:** Her takımın her sezondaki aracı, o sezonun kuru sıralama seanslarında takımın en hızlı
 turlarının hız verisine (OpenF1) kalibre edildi. Değerler efektiftir.
