@@ -64,6 +64,14 @@ div[data-baseweb="select"] > div {{ background: {CARD}; border-color: {LINE}; bo
 [data-testid="stCheckbox"] label[data-selected="true"] > div:first-of-type > div {{ background: {BG}; }}
 .st-key-controls [data-testid="stCheckbox"] {{ height: 40px; display: flex; align-items: center; }}
 [data-testid="stPopoverBody"] {{ min-width: 560px; }}
+.lap .time, .row .v, .spec .v {{ white-space: nowrap; }}
+/* Orta genislik (tablet, kucuk pencere): kontroller iki satir, pist ve kart alt alta */
+@media (max-width: 1150px) {{
+  .stApp [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; }}
+  .st-key-controls > div > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"],
+  .st-key-controls > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {{ flex: 1 1 30%; min-width: 210px; }}
+  [data-testid="stColumn"]:has(.st-key-mapcard), [data-testid="stColumn"]:has(.lap) {{ flex: 1 1 100%; min-width: 100%; }}
+}}
 @media (max-width: 760px) {{
   .block-container {{ padding: 1rem 0.9rem 2rem; }}
   .top {{ flex-wrap: wrap; gap: 4px 12px; }}
